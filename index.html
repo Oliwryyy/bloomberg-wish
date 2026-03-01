@@ -1,0 +1,2176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>OnlyFed Terminal</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body,#root{width:100%;height:100%;overflow:hidden}
+body{background:#060a0d;font-family:'Courier New',monospace}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:#080d14}
+::-webkit-scrollbar-thumb{background:#1e3050;border-radius:2px}
+::-webkit-scrollbar-thumb:hover{background:#2a4060}
+input,button,select{font-family:'Courier New',monospace;box-sizing:border-box}
+@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes loadbar{0%{left:-40%;width:40%}50%{left:30%;width:50%}100%{left:100%;width:40%}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes slideIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+.flash-up{animation:flashUp .4s ease}
+.flash-dn{animation:flashDn .4s ease}
+@keyframes flashUp{0%{background:#00d97e22}100%{background:transparent}}
+@keyframes flashDn{0%{background:#ff456022}100%{background:transparent}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useMemo,useCallback}=React;
+
+/* ── COLORS ── */
+const C={
+  bg:"#060a0d",panel:"#090e15",panel2:"#0c1220",panel3:"#0f1628",
+  border:"#16243a",border2:"#1e3050",
+  orange:"#e8a020",orangeDim:"#7a4408",orangeGlow:"#e8a02033",
+  green:"#00d97e",greenDim:"#003d20",
+  red:"#ff4560",redDim:"#3d0010",
+  text:"#a8c0d8",textBright:"#d8eeff",
+  dim:"#3a5270",dim2:"#2a3a50",
+  blue:"#3a8fff",cyan:"#20d8d0",yellow:"#ffdd44",
+  purple:"#a060ff",gold:"#ffbb33",
+};
+
+/* ── ASSET DEFINITIONS ── */
+const ASSET_DEFS=[
+  // CRYPTO
+  {ticker:"BTC",   name:"BITCOIN",         base:95000, cat:"CRYPTO",cg:"bitcoin",       vol:0.012},
+  {ticker:"ETH",   name:"ETHEREUM",        base:2600,  cat:"CRYPTO",cg:"ethereum",      vol:0.014},
+  {ticker:"SOL",   name:"SOLANA",          base:175,   cat:"CRYPTO",cg:"solana",        vol:0.018},
+  {ticker:"BNB",   name:"BINANCE COIN",    base:600,   cat:"CRYPTO",cg:"binancecoin",   vol:0.013},
+  {ticker:"XRP",   name:"RIPPLE",          base:2.3,   cat:"CRYPTO",cg:"ripple",        vol:0.016},
+  {ticker:"DOGE",  name:"DOGECOIN",        base:0.35,  cat:"CRYPTO",cg:"dogecoin",      vol:0.025},
+  {ticker:"ADA",   name:"CARDANO",         base:0.85,  cat:"CRYPTO",cg:"cardano",       vol:0.020},
+  // INDICES
+  {ticker:"SPX",   name:"S&P 500",         base:5800,  cat:"INDEX", yf:"^GSPC",         vol:0.003},
+  {ticker:"NDX",   name:"NASDAQ 100",      base:20500, cat:"INDEX", yf:"^NDX",          vol:0.004},
+  {ticker:"DJI",   name:"DOW JONES",       base:43000, cat:"INDEX", yf:"^DJI",          vol:0.002},
+  {ticker:"RUT",   name:"RUSSELL 2000",    base:2230,  cat:"INDEX", yf:"^RUT",          vol:0.005},
+  {ticker:"VIX",   name:"CBOE VIX",        base:16.5,  cat:"INDEX", yf:"^VIX",          vol:0.020},
+  {ticker:"DAX",   name:"DAX 40",          base:19500, cat:"INDEX", yf:"^GDAXI",        vol:0.003},
+  {ticker:"N225",  name:"NIKKEI 225",      base:38000, cat:"INDEX", yf:"^N225",         vol:0.004},
+  // EQUITY — TECH
+  {ticker:"AAPL",  name:"APPLE INC",       base:230,   cat:"EQUITY",yf:"AAPL", sector:"TECH",    vol:0.005},
+  {ticker:"MSFT",  name:"MICROSOFT",       base:430,   cat:"EQUITY",yf:"MSFT", sector:"TECH",    vol:0.004},
+  {ticker:"NVDA",  name:"NVIDIA CORP",     base:135,   cat:"EQUITY",yf:"NVDA", sector:"TECH",    vol:0.010},
+  {ticker:"AMZN",  name:"AMAZON.COM",      base:220,   cat:"EQUITY",yf:"AMZN", sector:"TECH",    vol:0.006},
+  {ticker:"GOOGL", name:"ALPHABET",        base:190,   cat:"EQUITY",yf:"GOOGL",sector:"TECH",    vol:0.005},
+  {ticker:"META",  name:"META PLATFORMS",  base:610,   cat:"EQUITY",yf:"META", sector:"TECH",    vol:0.007},
+  {ticker:"TSLA",  name:"TESLA INC",       base:330,   cat:"EQUITY",yf:"TSLA", sector:"AUTO",    vol:0.012},
+  {ticker:"ORCL",  name:"ORACLE CORP",     base:170,   cat:"EQUITY",yf:"ORCL", sector:"TECH",    vol:0.006},
+  {ticker:"AMD",   name:"AMD",             base:130,   cat:"EQUITY",yf:"AMD",  sector:"TECH",    vol:0.010},
+  {ticker:"INTC",  name:"INTEL CORP",      base:20,    cat:"EQUITY",yf:"INTC", sector:"TECH",    vol:0.009},
+  {ticker:"CRM",   name:"SALESFORCE",      base:320,   cat:"EQUITY",yf:"CRM",  sector:"TECH",    vol:0.007},
+  // EQUITY — FINANCE
+  {ticker:"JPM",   name:"JPMORGAN CHASE",  base:245,   cat:"EQUITY",yf:"JPM",  sector:"FINANCE", vol:0.004},
+  {ticker:"GS",    name:"GOLDMAN SACHS",   base:560,   cat:"EQUITY",yf:"GS",   sector:"FINANCE", vol:0.005},
+  {ticker:"V",     name:"VISA INC",        base:310,   cat:"EQUITY",yf:"V",    sector:"FINANCE", vol:0.003},
+  {ticker:"BRK.B", name:"BERKSHIRE B",     base:470,   cat:"EQUITY",yf:"BRK-B",sector:"FINANCE", vol:0.003},
+  // EQUITY — HEALTH/ENERGY/CONSUMER
+  {ticker:"LLY",   name:"ELI LILLY",       base:850,   cat:"EQUITY",yf:"LLY",  sector:"HEALTH",  vol:0.008},
+  {ticker:"JNJ",   name:"JOHNSON & JOHNSON",base:155,  cat:"EQUITY",yf:"JNJ",  sector:"HEALTH",  vol:0.003},
+  {ticker:"XOM",   name:"EXXON MOBIL",     base:115,   cat:"EQUITY",yf:"XOM",  sector:"ENERGY",  vol:0.005},
+  {ticker:"WMT",   name:"WALMART",         base:95,    cat:"EQUITY",yf:"WMT",  sector:"CONSUMER",vol:0.003},
+  // FX
+  {ticker:"EURUSD",name:"EUR/USD",         base:1.05,  cat:"FX",    fxBase:"EUR",             vol:0.0008},
+  {ticker:"GBPUSD",name:"GBP/USD",         base:1.27,  cat:"FX",    fxBase:"GBP",             vol:0.0009},
+  {ticker:"USDJPY",name:"USD/JPY",         base:152,   cat:"FX",    fxBase:"JPY",inverted:true,vol:0.0006},
+  {ticker:"USDCNY",name:"USD/CNY",         base:7.25,  cat:"FX",    fxBase:"CNY",inverted:true,vol:0.0003},
+  {ticker:"USDCHF",name:"USD/CHF",         base:0.90,  cat:"FX",    fxBase:"CHF",inverted:true,vol:0.0007},
+  {ticker:"USDCAD",name:"USD/CAD",         base:1.44,  cat:"FX",    fxBase:"CAD",inverted:true,vol:0.0005},
+  // COMMODITIES
+  {ticker:"XAUUSD",name:"GOLD SPOT",       base:2900,  cat:"CMDTY", cg:"gold",                vol:0.005},
+  {ticker:"XAGUSD",name:"SILVER SPOT",     base:32,    cat:"CMDTY", cg:"silver",              vol:0.010},
+  {ticker:"CL1",   name:"CRUDE OIL WTI",   base:72,    cat:"CMDTY", yf:"CL=F",                vol:0.007},
+  {ticker:"NG1",   name:"NATURAL GAS",     base:3.8,   cat:"CMDTY", yf:"NG=F",                vol:0.015},
+  // BONDS
+  {ticker:"US10Y", name:"US 10Y YIELD",    base:4.5,   cat:"BONDS", yf:"^TNX",                vol:0.002},
+  {ticker:"US2Y",  name:"US 2Y YIELD",     base:4.3,   cat:"BONDS", yf:"^IRX",                vol:0.002},
+  {ticker:"US30Y", name:"US 30Y YIELD",    base:4.7,   cat:"BONDS", yf:"^TYX",                vol:0.002},
+];
+
+/* ── NEWS ── */
+const INIT_NEWS=[
+  {time:"08:47",cat:"GEOPOLITICS",src:"REUTERS",   txt:"NATO ALLIES CONVENE EMERGENCY SUMMIT IN BRUSSELS TO COORDINATE UKRAINE AID PACKAGE WORTH $50B"},
+  {time:"08:32",cat:"MACRO",      src:"FED WATCH", txt:"POWELL: 'NO RUSH' ON RATE CUTS — MARKETS REPRICE JUNE PROBABILITY TO 48%, SEPTEMBER TO 82%"},
+  {time:"08:15",cat:"MARKETS",    src:"BBG",        txt:"ASIAN MARKETS: NIKKEI -0.4%, HANG SENG +1.2% ON PBOC STIMULUS INJECTION HOPES"},
+  {time:"07:55",cat:"GEOPOLITICS",src:"AP",         txt:"US NAVY DESTROYER INTERCEPTS HOUTHI ANTI-SHIP MISSILES IN RED SEA, SHIPPING ROUTES DISRUPTED"},
+  {time:"07:38",cat:"ENERGY",     src:"OPEC+",      txt:"SAUDI ARAMCO CUTS OFFICIAL SELLING PRICE FOR ARAB LIGHT TO ASIA BY $1.50/BBL — MARCH LOADINGS"},
+  {time:"07:20",cat:"MACRO",      src:"ECB",         txt:"ECB ECONOMIC BULLETIN: EUROZONE DISINFLATION ON TRACK, SERVICES CPI REMAINS STICKY AT 4.0%"},
+  {time:"07:05",cat:"TECH",       src:"CNBC",        txt:"NVIDIA CEO HUANG: 'NEXT AI WAVE NEEDS 100X MORE COMPUTE' — BLACKWELL DEMAND EXCEEDS ALL SUPPLY"},
+  {time:"06:48",cat:"GEOPOLITICS",src:"WSJ",         txt:"CHINA-TAIWAN: PLA CONDUCTS LARGEST NAVAL DRILL IN DECADE, TAIWAN SCRAMBLES F-16 JETS"},
+  {time:"06:30",cat:"MACRO",      src:"BOJ",         txt:"BANK OF JAPAN LIFTS NEGATIVE RATE POLICY — FIRST RATE HIKE IN 17 YEARS, YEN SURGES 1.8%"},
+  {time:"06:12",cat:"MARKETS",    src:"FT",          txt:"EUROPEAN BANKS POST RECORD €180B PROFITS IN 2025, BOARD APPROVES HISTORIC DIVIDEND PAYOUTS"},
+  {time:"05:55",cat:"GEOPOLITICS",src:"POLITICO",    txt:"US CONGRESS PASSES $95B AID BILL FOR UKRAINE, ISRAEL AND TAIWAN AFTER MONTHS OF DEADLOCK"},
+  {time:"05:38",cat:"ENERGY",     src:"IEA",         txt:"IEA RAISES 2026 OIL DEMAND FORECAST BY 400K BPD ON CHINA ECONOMIC RECOVERY ACCELERATION"},
+  {time:"05:20",cat:"MACRO",      src:"IMF",         txt:"IMF UPGRADES GLOBAL GROWTH TO 3.2% FOR 2026, WARNS ON DEBT SUSTAINABILITY IN EMERGING MARKETS"},
+  {time:"05:05",cat:"CRYPTO",     src:"COINDESK",    txt:"BITCOIN ETF NET INFLOWS HIT $520M IN SINGLE DAY AS INSTITUTIONAL ADOPTION ACCELERATES"},
+  {time:"04:50",cat:"TECH",       src:"WIRED",       txt:"ANTHROPIC RAISES $4B, VALUATION REACHES $61B AS AI INVESTMENT ARMS RACE INTENSIFIES GLOBALLY"},
+];
+
+const COMMANDS_LIST=[
+  {cmd:"OVERVIEW",  alias:"HOME",     desc:"Vue d'ensemble du marché (défaut)",               key:"F2"},
+  {cmd:"TOP",       alias:"MOVERS",   desc:"Top gainers & losers du jour",                    key:"F3"},
+  {cmd:"EQUITY",    alias:"EQTY",     desc:"Moniteur actions — 25+ valeurs en temps réel",    key:"F4"},
+  {cmd:"FX",        alias:"FOREX",    desc:"Paires de devises (Frankfurter live)",             key:"F5"},
+  {cmd:"CMDTY",     alias:"GOLD OIL", desc:"Commodités: or, argent, pétrole, gaz",            key:"F6"},
+  {cmd:"BONDS",     alias:"RATES",    desc:"Taux obligataires US 2Y/10Y/30Y",                  key:"F7"},
+  {cmd:"CRYPTO",    alias:"COIN",     desc:"Marchés crypto (CoinGecko live)",                  key:"F8"},
+  {cmd:"IPO",       alias:"IPOS",     desc:"Calendrier IPO — entrées en bourse à venir",       key:"F9"},
+  {cmd:"ERN",       alias:"EARNINGS", desc:"Rapport financiers & résultats trimestriels",      key:"F10"},
+  {cmd:"NEWS",      alias:"NEWS",     desc:"Flux news géopolitique & macro live (RSS)",        key:"F11"},
+  {cmd:"GP",        alias:"PORT",     desc:"Simulateur portfolio — capital $1,000",            key:"F12"},
+  {cmd:"CHAT",      alias:"AI",       desc:"Assistant IA financier (nécessite clé API)",       key:"—"},
+  {cmd:"HELP",      alias:"?",        desc:"Afficher ce tutoriel & commandes",                 key:"F1"},
+  {cmd:"[TICKER]",  alias:"ex: AAPL", desc:"Fiche entreprise complète (API AI)",              key:"—"},
+];
+
+/* ── PRICE FETCHING ── */
+function fetchWithTimeout(url,ms=8000){
+  const ctrl=new AbortController();
+  const id=setTimeout(()=>ctrl.abort(),ms);
+  return fetch(url,{signal:ctrl.signal}).finally(()=>clearTimeout(id));
+}
+
+async function fetchRealPrices(assets){
+  const result={};
+
+  // 1. CoinGecko — crypto + metals (direct, CORS ok)
+  try{
+    const cgIds=assets.filter(a=>a.cg).map(a=>a.cg).join(",");
+    const r=await fetchWithTimeout(`https://api.coingecko.com/api/v3/simple/price?ids=${cgIds}&vs_currencies=usd&include_24hr_change=true`);
+    if(r.ok){
+      const d=await r.json();
+      assets.filter(a=>a.cg).forEach(a=>{
+        if(d[a.cg]){result[a.ticker]={price:d[a.cg].usd,change24h:d[a.cg].usd_24h_change||0,live:true};}
+      });
+    }
+  }catch(e){console.warn("CoinGecko:",e.message);}
+
+  // 2. Frankfurter — forex (direct, CORS ok)
+  try{
+    const r=await fetchWithTimeout("https://api.frankfurter.app/latest?from=USD",7000);
+    if(r.ok){
+      const d=await r.json();
+      assets.filter(a=>a.cat==="FX").forEach(a=>{
+        if(a.inverted&&d.rates[a.fxBase])result[a.ticker]={price:d.rates[a.fxBase],change24h:0,live:true};
+        else if(!a.inverted&&d.rates[a.fxBase])result[a.ticker]={price:1/d.rates[a.fxBase],change24h:0,live:true};
+      });
+    }
+  }catch(e){console.warn("Frankfurter:",e.message);}
+
+  // 3. Yahoo Finance via allorigins proxy (bypasses CORS) — batched in chunks of 15
+  const yfAssets=assets.filter(a=>a.yf&&!result[a.ticker]);
+  if(yfAssets.length>0){
+    const chunkSize=15;
+    const chunks=[];
+    for(let i=0;i<yfAssets.length;i+=chunkSize)chunks.push(yfAssets.slice(i,i+chunkSize));
+    for(const chunk of chunks){
+      try{
+        const symbols=chunk.map(a=>a.yf).join(",");
+        const yfUrl=`https://query2.finance.yahoo.com/v7/finance/quote?formatted=false&symbols=${encodeURIComponent(symbols)}`;
+        const proxyUrl=`https://api.allorigins.win/get?url=${encodeURIComponent(yfUrl)}`;
+        const r=await fetchWithTimeout(proxyUrl,12000);
+        if(r.ok){
+          const wrapper=await r.json();
+          const d=JSON.parse(wrapper.contents||"{}");
+          const quotes=d?.quoteResponse?.result||[];
+          quotes.forEach(q=>{
+            const asset=chunk.find(a=>a.yf===q.symbol);
+            if(asset&&q.regularMarketPrice){
+              result[asset.ticker]={price:q.regularMarketPrice,change24h:q.regularMarketChangePercent||0,live:true};
+            }
+          });
+        }
+      }catch(e){console.warn("Yahoo/allorigins chunk:",e.message);}
+    }
+  }
+  return result;
+}
+
+/* ── Fetch Yahoo Finance IPO Calendar ── */
+async function fetchIPOCalendar(){
+  try{
+    const yfUrl="https://query1.finance.yahoo.com/v1/finance/trending/US";
+    // IPO data from Yahoo Finance calendar endpoint
+    const ipoUrl="https://finance.yahoo.com/calendar/ipo?from=2026-02-01&to=2026-04-30";
+    const proxyUrl=`https://api.allorigins.win/get?url=${encodeURIComponent(ipoUrl)}`;
+    const r=await fetchWithTimeout(proxyUrl,12000);
+    if(r.ok){
+      const wrapper=await r.json();
+      const html=wrapper.contents||"";
+      // Extract JSON from Yahoo Finance page (embedded as JS object)
+      const match=html.match(/"ipoCalendar"\s*:\s*(\{[^}]+\})/);
+      if(match){
+        const raw=JSON.parse(match[1]);
+        return raw.result||[];
+      }
+      // Fallback: scrape table rows
+      const rows=[];
+      const rowRe=/<tr[^>]*>[\s\S]*?<\/tr>/gi;
+      const cellRe=/<td[^>]*>([\s\S]*?)<\/td>/gi;
+      let rm;
+      while((rm=rowRe.exec(html))!==null){
+        const cells=[];let cm;
+        const cellRe2=/<td[^>]*>([\s\S]*?)<\/td>/gi;
+        while((cm=cellRe2.exec(rm[0]))!==null){
+          cells.push(cm[1].replace(/<[^>]+>/g,"").trim());
+        }
+        if(cells.length>=4&&cells[0]&&cells[0].length>1){
+          rows.push({symbol:cells[0],company:cells[1],exchange:cells[2],shares:cells[3],priceRange:cells[4]||"",date:cells[5]||""});
+        }
+      }
+      if(rows.length>0)return rows.slice(0,20);
+    }
+  }catch(e){console.warn("IPO calendar:",e.message);}
+  return [];
+}
+
+/* ── Fetch Earnings Calendar ── */
+async function fetchEarningsCalendar(){
+  try{
+    const today=new Date();
+    const from=today.toISOString().split("T")[0];
+    const to=new Date(today.getTime()+7*24*3600*1000).toISOString().split("T")[0];
+    const yfUrl=`https://query1.finance.yahoo.com/v1/finance/esgChart?symbol=AAPL`;
+    const earningsUrl=`https://finance.yahoo.com/calendar/earnings?from=${from}&to=${to}`;
+    const proxyUrl=`https://api.allorigins.win/get?url=${encodeURIComponent(earningsUrl)}`;
+    const r=await fetchWithTimeout(proxyUrl,12000);
+    if(r.ok){
+      const wrapper=await r.json();
+      const html=wrapper.contents||"";
+      const rows=[];
+      const rowRe=/<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+      let rm;
+      while((rm=rowRe.exec(html))!==null){
+        const cells=[];
+        const cellRe=/<td[^>]*>([\s\S]*?)<\/td>/gi;
+        let cm;
+        while((cm=cellRe.exec(rm[0]))!==null){
+          cells.push(cm[1].replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim());
+        }
+        if(cells.length>=3&&cells[0]&&/^[A-Z]{1,5}$/.test(cells[0])){
+          rows.push({ticker:cells[0],company:cells[1]||"",epsEst:cells[2]||"—",epsActual:cells[3]||"—",surprise:cells[4]||"—",date:cells[5]||"",time:cells[6]||""});
+        }
+      }
+      return rows.slice(0,30);
+    }
+  }catch(e){console.warn("Earnings calendar:",e.message);}
+  return [];
+}
+
+/* ── FORMAT PRICE ── */
+function fmtPrice(v,cat){
+  if(v==null||isNaN(v))return"—";
+  if(cat==="BONDS")return v.toFixed(3)+"%";
+  if(cat==="FX")return v>=10?v.toFixed(4):v.toFixed(5);
+  if(cat==="CRYPTO"&&v>=1000)return v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(v>=10000)return v.toLocaleString("en-US",{maximumFractionDigits:2});
+  if(v>=100)return v.toFixed(2);
+  return v.toFixed(4);
+}
+
+/* ── SPARKLINE ── */
+function Spark({data=[],color="#00d97e",w=80,h=26}){
+  if(data.length<2)return <svg width={w} height={h}/>;
+  const min=Math.min(...data),max=Math.max(...data),rng=max-min||1;
+  const pts=data.map((v,i)=>`${(i/(data.length-1))*w},${h-((v-min)/rng)*(h-2)+1}`).join(" ");
+  const ly=h-((data[data.length-1]-min)/rng)*(h-2)+1;
+  return(
+    <svg width={w} height={h} style={{display:"block",overflow:"visible"}}>
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="1.3" strokeLinejoin="round"/>
+      <circle cx={w} cy={ly} r="2.5" fill={color}/>
+    </svg>
+  );
+}
+
+/* ── MINI AREA CHART ── */
+function AreaSpark({data=[],color="#3a8fff",w=200,h=60}){
+  if(data.length<2)return <svg width={w} height={h}/>;
+  const min=Math.min(...data)*0.999,max=Math.max(...data)*1.001,rng=max-min||1;
+  const pts=data.map((v,i)=>`${(i/(data.length-1))*w},${h-((v-min)/rng)*(h-4)+2}`).join(" ");
+  const firstX=0,firstY=h-((data[0]-min)/rng)*(h-4)+2;
+  const lastX=w,lastY=h-((data[data.length-1]-min)/rng)*(h-4)+2;
+  const areaPoints=`${pts} ${lastX},${h} ${firstX},${h}`;
+  return(
+    <svg width={w} height={h} style={{display:"block"}}>
+      <defs>
+        <linearGradient id={`ag${color.replace("#","")}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.3"/>
+          <stop offset="100%" stopColor={color} stopOpacity="0"/>
+        </linearGradient>
+      </defs>
+      <polygon points={areaPoints} fill={`url(#ag${color.replace("#","")})`}/>
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round"/>
+    </svg>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   TUTORIAL MODAL
+══════════════════════════════════════════════ */
+function TutorialModal({onClose}){
+  const catColor={GEOPOLITICS:C.red,MACRO:C.orange,MARKETS:C.green,ENERGY:C.yellow,TECH:C.purple,CRYPTO:C.blue};
+  return(
+    <div style={{position:"fixed",inset:0,background:"#000000dd",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}} onClick={onClose}>
+      <div style={{background:C.panel2,border:`2px solid ${C.orange}`,maxWidth:760,width:"90%",maxHeight:"85vh",overflow:"auto",animation:"slideIn .2s ease"}} onClick={e=>e.stopPropagation()}>
+        <div style={{background:"#0a0c10",borderBottom:`2px solid ${C.orange}`,padding:"12px 18px",display:"flex",justifyContent:"space-between",alignItems:"center",position:"sticky",top:0,zIndex:1}}>
+          <div>
+            <div style={{color:C.orange,fontSize:16,fontWeight:"bold",letterSpacing:"0.2em"}}>OnlyFed TERMINAL</div>
+            <div style={{color:C.dim,fontSize:10,marginTop:2}}>GUIDE D'UTILISATION & COMMANDES</div>
+          </div>
+          <button onClick={onClose} style={{background:"#1a0a00",border:`1px solid ${C.orange}`,color:C.orange,fontFamily:"'Courier New',monospace",fontSize:11,padding:"4px 12px",cursor:"pointer",letterSpacing:"0.1em"}}>✕ FERMER</button>
+        </div>
+        <div style={{padding:"16px 18px"}}>
+
+          {/* Intro */}
+          <div style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"10px 14px",marginBottom:14}}>
+            <div style={{color:C.cyan,fontSize:11,letterSpacing:"0.1em",marginBottom:6}}>▸ BIENVENUE SUR OnlyFed TERMINAL</div>
+            <div style={{color:C.text,fontSize:11,lineHeight:1.8}}>
+              Terminal financier professionnel avec prix en temps réel (Crypto via CoinGecko, Forex via Frankfurter). 
+              Tapez une commande dans la barre en haut puis appuyez sur <span style={{color:C.orange}}>ENTRÉE</span> ou cliquez sur <span style={{color:C.orange}}>GO</span>. 
+              Utilisez les touches <span style={{color:C.orange}}>F1–F10</span> en bas pour accès rapide.
+            </div>
+          </div>
+
+          {/* Commands table */}
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.15em",marginBottom:8}}>▸ COMMANDES DISPONIBLES</div>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,marginBottom:14}}>
+            <thead>
+              <tr style={{background:"#080d14"}}>
+                {["TOUCHE","COMMANDE","ALIAS / EXEMPLE","DESCRIPTION"].map(h=>(
+                  <th key={h} style={{padding:"5px 10px",color:C.dim,textAlign:"left",borderBottom:`1px solid ${C.border2}`,fontWeight:"normal",fontSize:10}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {COMMANDS_LIST.map((c,i)=>(
+                <tr key={i} style={{borderBottom:`1px solid ${C.border}33`,background:i%2===0?"transparent":"#0a0f1822"}}>
+                  <td style={{padding:"6px 10px",color:C.yellow,fontSize:10}}>{c.key}</td>
+                  <td style={{padding:"6px 10px",color:C.orange,fontWeight:"bold"}}>{c.cmd}</td>
+                  <td style={{padding:"6px 10px",color:C.dim}}>{c.alias}</td>
+                  <td style={{padding:"6px 10px",color:C.text}}>{c.desc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Ticker examples */}
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.15em",marginBottom:8}}>▸ EXEMPLES DE TICKERS DISPONIBLES</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:14}}>
+            {["BTC","ETH","SOL","AAPL","MSFT","NVDA","TSLA","META","SPX","NDX","EURUSD","GBPUSD","XAUUSD","CL1","US10Y"].map(t=>(
+              <span key={t} style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"3px 10px",color:C.blue,fontSize:10,letterSpacing:"0.08em"}}>{t} &lt;GO&gt;</span>
+            ))}
+          </div>
+
+          {/* Price sources */}
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.15em",marginBottom:8}}>▸ SOURCES DE DONNÉES LIVE</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:14}}>
+            {[
+              {src:"CoinGecko API",covers:"BTC, ETH, SOL, BNB, GOLD",status:true},
+              {src:"Frankfurter API",covers:"EUR, GBP, JPY, CNY vs USD",status:true},
+              {src:"Yahoo Finance",covers:"Actions, Indices, Pétrole",status:"partiel"},
+            ].map(item=>(
+              <div key={item.src} style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"8px 10px"}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{color:C.textBright,fontSize:10,fontWeight:"bold"}}>{item.src}</span>
+                  <span style={{color:item.status===true?C.green:C.yellow,fontSize:9,border:`1px solid ${item.status===true?C.green:C.yellow}`,padding:"0 4px"}}>
+                    {item.status===true?"LIVE":"PARTIEL"}
+                  </span>
+                </div>
+                <div style={{color:C.dim,fontSize:9}}>{item.covers}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Portfolio tips */}
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.15em",marginBottom:8}}>▸ PORTFOLIO SIMULATOR (GP)</div>
+          <div style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"10px 14px",marginBottom:14}}>
+            <div style={{color:C.text,fontSize:11,lineHeight:1.8}}>
+              • Capital de départ : <span style={{color:C.yellow}}>$1,000</span> (simulé)<br/>
+              • Achetez/vendez n'importe quel instrument avec commande <span style={{color:C.orange}}>BUY</span> / <span style={{color:C.red}}>SELL</span><br/>
+              • Suivi P&L en temps réel basé sur les prix live<br/>
+              • Log complet de toutes les transactions exécutées
+            </div>
+          </div>
+
+          {/* API key */}
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.15em",marginBottom:8}}>▸ FONCTIONS IA (CHAT + COMPANY PROFILE)</div>
+          <div style={{background:"#0a0820",border:`1px solid ${C.purple}44`,padding:"10px 14px"}}>
+            <div style={{color:C.text,fontSize:11,lineHeight:1.8}}>
+              Les commandes <span style={{color:C.orange}}>CHAT</span> et <span style={{color:C.orange}}>[TICKER] &lt;GO&gt;</span> nécessitent une clé API Anthropic.<br/>
+              Entrez votre clé dans le champ <span style={{color:C.purple}}>⚙ API KEY</span> en haut à droite du terminal.<br/>
+              Obtenez une clé gratuite sur : <span style={{color:C.blue}}>console.anthropic.com</span>
+            </div>
+          </div>
+
+          <div style={{marginTop:14,textAlign:"center"}}>
+            <button onClick={onClose} style={{background:"#1a1000",border:`1px solid ${C.orange}`,color:C.orange,fontFamily:"'Courier New',monospace",fontSize:11,padding:"8px 32px",cursor:"pointer",letterSpacing:"0.15em"}}>
+              DÉMARRER LE TERMINAL →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   PORTFOLIO PANEL
+══════════════════════════════════════════════ */
+const INIT_CAPITAL=1000;
+function PortfolioPanel({assets}){
+  const [cash,setCash]=useState(INIT_CAPITAL);
+  const [positions,setPositions]=useState({});
+  const [ti,setTi]=useState({ticker:"ETH",qty:"0.1",side:"BUY"});
+  const [log,setLog]=useState([]);
+  const [msg,setMsg]=useState({txt:"",ok:true});
+
+  const equity=useMemo(()=>{
+    let e=cash;
+    Object.entries(positions).forEach(([tk,p])=>{const a=assets.find(x=>x.ticker===tk);if(a)e+=p.qty*a.price;});
+    return e;
+  },[cash,positions,assets]);
+  const pnl=equity-INIT_CAPITAL;
+  const pnlPct=(pnl/INIT_CAPITAL)*100;
+
+  function exec(){
+    const qty=parseFloat(ti.qty);
+    const a=assets.find(x=>x.ticker===ti.ticker.toUpperCase());
+    if(!a){setMsg({txt:"TICKER INTROUVABLE",ok:false});return;}
+    if(!qty||qty<=0){setMsg({txt:"QUANTITÉ INVALIDE",ok:false});return;}
+    const cost=qty*a.price;
+    if(ti.side==="BUY"){
+      if(cost>cash){setMsg({txt:`FONDS INSUFFISANTS — BESOIN $${cost.toFixed(2)}`,ok:false});return;}
+      setCash(c=>c-cost);
+      setPositions(p=>{const ex=p[a.ticker]||{qty:0,avgCost:0};const nq=ex.qty+qty;return{...p,[a.ticker]:{qty:nq,avgCost:(ex.qty*ex.avgCost+cost)/nq}};});
+      setLog(l=>[{time:new Date().toLocaleTimeString("fr-FR",{hour12:false}),side:"BUY",ticker:a.ticker,qty,price:a.price,total:cost},...l.slice(0,29)]);
+      setMsg({txt:`✓ ACHETÉ ${qty} ${a.ticker} @ ${fmtPrice(a.price,a.cat)}`,ok:true});
+    }else{
+      const pos=positions[a.ticker];
+      if(!pos||pos.qty<qty){setMsg({txt:"POSITION INSUFFISANTE",ok:false});return;}
+      const proceeds=qty*a.price;
+      setCash(c=>c+proceeds);
+      setPositions(p=>{const nq=p[a.ticker].qty-qty;if(nq<=0){const{[a.ticker]:_,...r}=p;return r;}return{...p,[a.ticker]:{...p[a.ticker],qty:nq}};});
+      setLog(l=>[{time:new Date().toLocaleTimeString("fr-FR",{hour12:false}),side:"SELL",ticker:a.ticker,qty,price:a.price,total:proceeds},...l.slice(0,29)]);
+      setMsg({txt:`✓ VENDU ${qty} ${a.ticker} @ ${fmtPrice(a.price,a.cat)}`,ok:true});
+    }
+    setTimeout(()=>setMsg({txt:"",ok:true}),4000);
+  }
+
+  const IS={background:C.panel3,border:`1px solid ${C.border2}`,color:C.textBright,fontFamily:"'Courier New',monospace",fontSize:11,padding:"5px 8px",outline:"none",width:"100%"};
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100%",gap:"2px",padding:"4px"}}>
+      {/* Summary */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"4px",flexShrink:0}}>
+        {[
+          {l:"VALEUR TOTALE",v:`$${equity.toFixed(2)}`,c:C.textBright},
+          {l:"CASH DISPONIBLE",v:`$${cash.toFixed(2)}`,c:C.yellow},
+          {l:"P&L TOTAL",v:`${pnl>=0?"+":""}$${pnl.toFixed(2)}`,c:pnl>=0?C.green:C.red},
+          {l:"RENDEMENT",v:`${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}%`,c:pnlPct>=0?C.green:C.red},
+        ].map(item=>(
+          <div key={item.l} style={{background:C.panel3,border:`1px solid ${C.border2}`,padding:"8px 12px"}}>
+            <div style={{color:C.dim,fontSize:9,letterSpacing:"0.1em",marginBottom:3}}>{item.l}</div>
+            <div style={{color:item.c,fontSize:15,fontWeight:"bold"}}>{item.v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 300px",gap:"4px",flex:1,minHeight:0}}>
+        {/* Positions */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border2}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div style={{padding:"5px 10px",borderBottom:`1px solid ${C.border}`,color:C.orange,fontSize:9,letterSpacing:"0.12em",flexShrink:0}}>POSITIONS OUVERTES</div>
+          <div style={{overflow:"auto",flex:1}}>
+            {!Object.keys(positions).length
+              ?<div style={{color:C.dim,textAlign:"center",padding:"30px",fontSize:11}}>AUCUNE POSITION<br/><span style={{fontSize:10}}>UTILISEZ LE FORMULAIRE →</span></div>
+              :<table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+                <thead><tr style={{background:"#080d14",position:"sticky",top:0}}>
+                  {["TICKER","QTY","PRIX MKT","VALEUR","P&L","REND."].map(h=>(
+                    <th key={h} style={{padding:"4px 8px",color:C.dim,textAlign:"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal"}}>{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody>{Object.entries(positions).map(([tk,p])=>{
+                  const a=assets.find(x=>x.ticker===tk);if(!a)return null;
+                  const mv=p.qty*a.price,cost=p.qty*p.avgCost,pl=mv-cost,plp=(pl/cost)*100;
+                  return(
+                    <tr key={tk} style={{borderBottom:`1px solid ${C.border}22`}}>
+                      <td style={{padding:"5px 8px",color:C.orange,fontWeight:"bold"}}>{tk}</td>
+                      <td style={{padding:"5px 8px",textAlign:"right",color:C.text}}>{p.qty.toFixed(4)}</td>
+                      <td style={{padding:"5px 8px",textAlign:"right",color:C.textBright}}>{fmtPrice(a.price,a.cat)}</td>
+                      <td style={{padding:"5px 8px",textAlign:"right",color:C.yellow}}>${mv.toFixed(2)}</td>
+                      <td style={{padding:"5px 8px",textAlign:"right",color:pl>=0?C.green:C.red}}>{pl>=0?"+":""}${pl.toFixed(2)}</td>
+                      <td style={{padding:"5px 8px",textAlign:"right",color:plp>=0?C.green:C.red,fontWeight:"bold"}}>{plp>=0?"+":""}{plp.toFixed(2)}%</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            }
+          </div>
+        </div>
+        {/* Order entry + log */}
+        <div style={{display:"flex",flexDirection:"column",gap:"4px",overflow:"hidden"}}>
+          <div style={{background:C.panel3,border:`1px solid ${C.border2}`,padding:"10px",flexShrink:0}}>
+            <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>SAISIE D'ORDRE</div>
+            <div style={{marginBottom:6}}>
+              <div style={{color:C.dim,fontSize:9,marginBottom:3}}>TICKER</div>
+              <input value={ti.ticker} onChange={e=>setTi(p=>({...p,ticker:e.target.value.toUpperCase()}))} style={IS} placeholder="ETH"/>
+            </div>
+            <div style={{marginBottom:6}}>
+              <div style={{color:C.dim,fontSize:9,marginBottom:3}}>QUANTITÉ</div>
+              <input value={ti.qty} onChange={e=>setTi(p=>({...p,qty:e.target.value}))} style={IS} placeholder="1"/>
+            </div>
+            {(()=>{const a=assets.find(x=>x.ticker===ti.ticker);const q=parseFloat(ti.qty)||0;if(!a)return null;return(
+              <div style={{color:C.dim,fontSize:9,marginBottom:6}}>{a.name} · {fmtPrice(a.price,a.cat)} {a.live&&<span style={{color:C.green}}>●LIVE</span>} {q>0&&<>· <span style={{color:C.yellow}}>TOTAL ${(q*a.price).toFixed(2)}</span></>}</div>
+            );})()}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",marginBottom:6}}>
+              {["BUY","SELL"].map(s=>(
+                <button key={s} onClick={()=>setTi(p=>({...p,side:s}))} style={{
+                  background:ti.side===s?(s==="BUY"?C.greenDim:C.redDim):"transparent",
+                  border:`1px solid ${ti.side===s?(s==="BUY"?C.green:C.red):C.border2}`,
+                  color:ti.side===s?(s==="BUY"?C.green:C.red):C.dim,
+                  fontFamily:"'Courier New',monospace",fontSize:11,padding:"5px",cursor:"pointer"
+                }}>{s}</button>
+              ))}
+            </div>
+            <button onClick={exec} style={{
+              width:"100%",background:ti.side==="BUY"?C.greenDim:C.redDim,
+              border:`1px solid ${ti.side==="BUY"?C.green:C.red}`,
+              color:ti.side==="BUY"?C.green:C.red,
+              fontFamily:"'Courier New',monospace",fontSize:11,padding:"7px",cursor:"pointer",letterSpacing:"0.1em"
+            }}>EXÉCUTER → {ti.side}</button>
+            {msg.txt&&<div style={{marginTop:6,color:msg.ok?C.green:C.red,fontSize:10}}>{msg.txt}</div>}
+          </div>
+          {/* Log */}
+          <div style={{background:C.panel3,border:`1px solid ${C.border2}`,flex:1,overflow:"hidden",display:"flex",flexDirection:"column"}}>
+            <div style={{padding:"5px 10px",borderBottom:`1px solid ${C.border}`,color:C.orange,fontSize:9,letterSpacing:"0.12em",flexShrink:0}}>JOURNAL DES TRADES</div>
+            <div style={{overflow:"auto",flex:1}}>
+              {!log.length?<div style={{color:C.dim,padding:"10px",textAlign:"center",fontSize:10}}>AUCUN TRADE</div>
+                :log.map((t,i)=>(
+                  <div key={i} style={{display:"flex",gap:6,padding:"3px 8px",borderBottom:`1px solid ${C.border}22`,fontSize:9,flexWrap:"wrap"}}>
+                    <span style={{color:C.dim}}>{t.time}</span>
+                    <span style={{color:t.side==="BUY"?C.green:C.red,fontWeight:"bold",width:28}}>{t.side}</span>
+                    <span style={{color:C.orange}}>{t.ticker}</span>
+                    <span style={{color:C.dim}}>{t.qty}@{t.price.toFixed(2)}</span>
+                    <span style={{color:C.yellow,marginLeft:"auto"}}>${t.total.toFixed(2)}</span>
+                  </div>
+                ))
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   CHAT PANEL
+══════════════════════════════════════════════ */
+function ChatPanel({apiKey}){
+  const SYSTEM="Tu es OnlyFed AI, un assistant terminal financier professionnel style Bloomberg Terminal. Réponds de façon directe, factuelle, structurée. Utilise des données chiffrées précises. Cite tes sources. Si tu cherches sur le web, synthétise clairement les résultats.";
+  // UI messages include the greeting; API messages exclude it (apiMsgs)
+  const [msgs,setMsgs]=useState([{role:"assistant",content:"▸ OnlyFed AI connecté — web search activé.\nPosez vos questions : marchés, géopolitique, entreprises, cryptos, macro..."}]);
+  const [input,setInput]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [status,setStatus]=useState("");
+  const endRef=useRef(null);
+  const apiMsgsRef=useRef([]); // separate clean history for API (no greeting)
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:"smooth"});},[msgs]);
+
+  async function send(){
+    if(!input.trim()||loading)return;
+    if(!apiKey){
+      setMsgs(m=>[...m,{role:"assistant",content:"⚠ Clé API manquante.\nEntrez votre clé Anthropic dans ⚙ API KEY en haut à droite."}]);
+      setInput("");return;
+    }
+    const userText=input.trim();
+    setInput("");
+    // Add to UI
+    setMsgs(m=>[...m,{role:"user",content:userText}]);
+    // Add to API history
+    apiMsgsRef.current=[...apiMsgsRef.current,{role:"user",content:userText}];
+    setLoading(true);
+    setStatus("Réflexion...");
+
+    try{
+      // Agentic loop — handle tool_use rounds automatically
+      let apiMsgs=[...apiMsgsRef.current];
+      let finalText="";
+      let rounds=0;
+      const MAX_ROUNDS=6;
+
+      while(rounds<MAX_ROUNDS){
+        rounds++;
+        const r=await fetch("https://api.anthropic.com/v1/messages",{
+          method:"POST",
+          headers:{
+            "Content-Type":"application/json",
+            "x-api-key":apiKey,
+            "anthropic-version":"2023-06-01",
+            "anthropic-dangerous-direct-browser-access":"true"
+          },
+          body:JSON.stringify({
+            model:"claude-sonnet-4-5",
+            max_tokens:1500,
+            system:SYSTEM,
+            messages:apiMsgs,
+            tools:[{type:"web_search_20250305",name:"web_search"}]
+          })
+        });
+
+        const d=await r.json();
+
+        // Handle API-level errors
+        if(d.error){
+          finalText="⚠ Erreur API: "+d.error.message;
+          break;
+        }
+
+        const content=d.content||[];
+        const stopReason=d.stop_reason;
+
+        // Collect any text from this round
+        const textParts=content.filter(b=>b.type==="text").map(b=>b.text);
+        if(textParts.length>0)finalText+=textParts.join("\n");
+
+        if(stopReason==="end_turn"){
+          // Done
+          break;
+        }
+
+        if(stopReason==="tool_use"){
+          // Model called web_search — add assistant turn with tool_use blocks
+          apiMsgs=[...apiMsgs,{role:"assistant",content}];
+          setStatus("Recherche web en cours...");
+
+          // Build tool_result blocks for each tool_use block
+          const toolResults=content
+            .filter(b=>b.type==="tool_use")
+            .map(b=>({
+              type:"tool_result",
+              tool_use_id:b.id,
+              content:"[Résultats de recherche web reçus par le serveur Anthropic]"
+            }));
+
+          apiMsgs=[...apiMsgs,{role:"user",content:toolResults}];
+          setStatus("Analyse des résultats...");
+          continue;
+        }
+
+        // Any other stop reason — stop
+        break;
+      }
+
+      if(!finalText)finalText="Aucune réponse générée. Vérifiez votre clé API.";
+
+      // Update API history with final assistant message
+      apiMsgsRef.current=[...apiMsgsRef.current,{role:"assistant",content:finalText}];
+      setMsgs(m=>[...m,{role:"assistant",content:finalText}]);
+      setStatus("");
+
+    }catch(e){
+      setMsgs(m=>[...m,{role:"assistant",content:"⚠ Erreur réseau: "+e.message}]);
+      setStatus("");
+    }
+    setLoading(false);
+  }
+
+  const IS={background:C.panel3,border:`1px solid ${C.border2}`,color:C.textBright,fontFamily:"'Courier New',monospace",fontSize:11,padding:"6px 8px",outline:"none",flex:1};
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      {!apiKey&&<div style={{background:"#1a0a00",border:`1px solid ${C.orange}`,padding:"6px 12px",margin:"4px",fontSize:10,color:C.orange,flexShrink:0}}>⚠ Clé API manquante — entrez votre clé Anthropic dans ⚙ API KEY en haut à droite pour activer le chat.</div>}
+      <div style={{flex:1,overflow:"auto",padding:"8px",display:"flex",flexDirection:"column",gap:8}}>
+        {msgs.map((m,i)=>(
+          <div key={i} style={{display:"flex",gap:8,flexDirection:m.role==="user"?"row-reverse":"row"}}>
+            <div style={{flexShrink:0,width:26,height:26,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",
+              background:m.role==="user"?"#0a1828":"#0a2018",border:`1px solid ${m.role==="user"?C.blue:C.green}`,
+              color:m.role==="user"?C.blue:C.green,fontSize:8,fontWeight:"bold"}}>
+              {m.role==="user"?"YOU":"AI"}
+            </div>
+            <div style={{background:m.role==="user"?"#0c1828":"#0a1810",border:`1px solid ${m.role==="user"?C.border:C.greenDim}`,
+              padding:"8px 12px",maxWidth:"82%",fontSize:11,lineHeight:1.75,color:C.text,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
+              {m.content}
+            </div>
+          </div>
+        ))}
+        {loading&&(
+          <div style={{display:"flex",gap:8}}>
+            <div style={{width:26,height:26,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",background:"#0a2018",border:`1px solid ${C.green}`,color:C.green,fontSize:8,fontWeight:"bold",flexShrink:0}}>AI</div>
+            <div style={{background:"#0a1810",border:`1px solid ${C.greenDim}`,padding:"8px 12px",color:C.green,fontSize:11,display:"flex",flexDirection:"column",gap:4}}>
+              <span>{status||"ANALYSE EN COURS"}<span style={{animation:"blink 1s infinite"}}> ...</span></span>
+              <div style={{width:120,height:2,background:C.border,position:"relative",overflow:"hidden",borderRadius:1}}>
+                <div style={{position:"absolute",height:"100%",background:C.green,borderRadius:1,animation:"loadbar 1.2s linear infinite"}}/>
+              </div>
+            </div>
+          </div>
+        )}
+        <div ref={endRef}/>
+      </div>
+      <div style={{padding:"6px",borderTop:`1px solid ${C.border}`,display:"flex",gap:6,flexShrink:0}}>
+        <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()}
+          style={IS} placeholder="Question sur les marchés, la géopolitique, une entreprise..."/>
+        <button onClick={send} disabled={loading} style={{background:"#0a2010",border:`1px solid ${C.green}`,color:C.green,fontFamily:"'Courier New',monospace",fontSize:10,padding:"4px 14px",cursor:"pointer",letterSpacing:"0.08em"}}>SEND</button>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   NEWS PANEL — MULTI-PROXY RSS LIVE
+══════════════════════════════════════════════ */
+
+/* ── Classify by keyword ── */
+function classifyNews(title){
+  const t=title.toLowerCase();
+  if(/ukraine|russia|china|taiwan|nato|war|sanction|military|iran|israel|hamas|hezbollah|conflict|troops|missile|nuclear|bomb|attack|strike|putin|zelensky|diplomacy|summit|election|vote|lebano|syri|coup|protest|riot|terrorist/i.test(t))return"GEOPOLITICS";
+  if(/fed|federal reserve|rate cut|rate hike|inflation|cpi|pce|gdp|recession|ecb|central bank|interest rate|boj|boe|monetary policy|employment|unemployment|jobs|nonfarm|payroll|imf|world bank|treasury yield|10y|2y|basis point|fomc|lagarde|powell/i.test(t))return"MACRO";
+  if(/bitcoin|btc|ethereum|eth|crypto|blockchain|solana|binance|coinbase|defi|nft|token|altcoin|ripple|xrp|ipo|spac|listing|offering/i.test(t))return"CRYPTO";
+  if(/oil|crude|opec|natural gas|energy|renewable|solar|wind|petrol|lng|brent|wti|exxon|chevron|bp |shell|total energies|pipeline/i.test(t))return"ENERGY";
+  if(/apple|microsoft|nvidia|google|alphabet|amazon|meta|tesla|openai|anthropic|deepseek|tech|ai |artificial intelligence|chip|semiconductor|software|startup|robot|quantum|spacex|starlink/i.test(t))return"TECH";
+  return"MARKETS";
+}
+
+/* ── Feed list — broad & fresh sources ── */
+const RSS_FEEDS=[
+  {url:"https://feeds.reuters.com/reuters/topNews",                           src:"REUTERS",   pri:1},
+  {url:"https://feeds.reuters.com/reuters/businessNews",                      src:"REUTERS BIZ",pri:1},
+  {url:"https://feeds.reuters.com/reuters/worldNews",                         src:"REUTERS WLD",pri:1},
+  {url:"https://www.cnbc.com/id/100003114/device/rss/rss.html",               src:"CNBC",      pri:1},
+  {url:"https://www.cnbc.com/id/10001147/device/rss/rss.html",                src:"CNBC MKT",  pri:1},
+  {url:"https://feeds.marketwatch.com/marketwatch/topstories/",               src:"MKT WATCH", pri:1},
+  {url:"http://feeds.bbci.co.uk/news/business/rss.xml",                       src:"BBC BIZ",   pri:1},
+  {url:"http://feeds.bbci.co.uk/news/world/rss.xml",                          src:"BBC WORLD", pri:2},
+  {url:"https://feeds.skynews.com/feeds/rss/world.xml",                       src:"SKY NEWS",  pri:2},
+  {url:"https://finance.yahoo.com/news/rssindex",                             src:"YAHOO FIN", pri:1},
+  {url:"https://www.ft.com/rss/home",                                         src:"FT",        pri:1},
+  {url:"https://feeds.a.dj.com/rss/RSSMarketsMain.xml",                      src:"WSJ MKT",   pri:1},
+  {url:"https://feeds.a.dj.com/rss/WSJcomUSBusiness.xml",                    src:"WSJ BIZ",   pri:2},
+  {url:"https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",          src:"NYT BIZ",   pri:2},
+  {url:"https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135",src:"CNBC WORLD",pri:2},
+];
+
+/* ── XML parser for allorigins proxy ── */
+function parseXMLFeed(xmlStr, src){
+  try{
+    const parser=new DOMParser();
+    const doc=parser.parseFromString(xmlStr,"text/xml");
+    const items=Array.from(doc.querySelectorAll("item"));
+    return items.slice(0,10).map(item=>{
+      const title=item.querySelector("title")?.textContent||"";
+      const link=item.querySelector("link")?.textContent||item.querySelector("guid")?.textContent||"";
+      const pubDateStr=item.querySelector("pubDate")?.textContent||item.querySelector("dc\\:date")?.textContent||"";
+      const dt=pubDateStr?new Date(pubDateStr):new Date();
+      const hh=String(dt.getHours()).padStart(2,"0");
+      const mm=String(dt.getMinutes()).padStart(2,"0");
+      const clean=title.trim().replace(/\s+/g," ").toUpperCase().substring(0,160);
+      return{
+        time:isNaN(dt.getTime())?"":hh+":"+mm,
+        cat:classifyNews(title),
+        src,
+        txt:clean,
+        link:link.trim(),
+        ts:isNaN(dt.getTime())?0:dt.getTime(),
+        dateObj:dt,
+      };
+    }).filter(n=>n.txt.length>10);
+  }catch(e){return[];}
+}
+
+/* ── Multi-proxy fetch: tries 3 proxies in sequence ── */
+async function fetchFeedWithFallback(feed){
+  const PROXIES=[
+    // 1. allorigins — returns raw XML
+    async(url)=>{
+      const r=await fetchWithTimeout("https://api.allorigins.win/get?url="+encodeURIComponent(url),9000);
+      if(!r.ok)throw new Error("allorigins HTTP "+r.status);
+      const d=await r.json();
+      if(!d.contents)throw new Error("allorigins empty");
+      return parseXMLFeed(d.contents, feed.src);
+    },
+    // 2. corsproxy.io — returns raw XML
+    async(url)=>{
+      const r=await fetchWithTimeout("https://corsproxy.io/?"+encodeURIComponent(url),9000);
+      if(!r.ok)throw new Error("corsproxy HTTP "+r.status);
+      const txt=await r.text();
+      return parseXMLFeed(txt, feed.src);
+    },
+    // 3. rss2json — returns parsed JSON (fallback)
+    async(url)=>{
+      const r=await fetchWithTimeout("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(url)+"&count=10",9000);
+      if(!r.ok)throw new Error("rss2json HTTP "+r.status);
+      const d=await r.json();
+      if(d.status!=="ok")throw new Error("rss2json: "+d.message);
+      return(d.items||[]).map(item=>{
+        const dt=new Date(item.pubDate||"");
+        return{
+          time:isNaN(dt.getTime())?"":String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0"),
+          cat:classifyNews(item.title||""),
+          src:feed.src,
+          txt:(item.title||"").toUpperCase().replace(/\s+/g," ").trim().substring(0,160),
+          link:item.link||"",
+          ts:isNaN(dt.getTime())?0:dt.getTime(),
+          dateObj:dt,
+        };
+      }).filter(n=>n.txt.length>10);
+    },
+  ];
+  for(const proxy of PROXIES){
+    try{
+      const items=await proxy(feed.url);
+      if(items&&items.length>0){
+        console.log(`[${feed.src}] OK via proxy ${PROXIES.indexOf(proxy)+1}, ${items.length} items, latest: ${items[0]?.dateObj?.toISOString()?.substring(0,16)||"unknown"}`);
+        return items;
+      }
+    }catch(e){console.warn(`[${feed.src}] proxy ${PROXIES.indexOf(proxy)+1} failed:`,e.message);}
+  }
+  throw new Error("All proxies failed for "+feed.src);
+}
+
+/* ── News Panel Component ── */
+function NewsPanel({setLiveNews}){
+  const [news,setNews]=useState(INIT_NEWS);
+  const [loading,setLoading]=useState(false);
+  const [stats,setStats]=useState({feeds:0,total:0,latest:null});
+  const [filter,setFilter]=useState("ALL");
+  const [newIds,setNewIds]=useState(new Set()); // tracks newly arrived items for animation
+  const cats=["ALL","GEOPOLITICS","MACRO","MARKETS","ENERGY","TECH","CRYPTO"];
+  const catColor={GEOPOLITICS:C.red,MACRO:C.orange,MARKETS:C.green,ENERGY:C.yellow,TECH:C.purple,CRYPTO:C.blue};
+  const prevKeysRef=useRef(new Set());
+
+  async function fetchAll(silent=false){
+    if(!silent)setLoading(true);
+    const all=[];
+    let feedsOk=0;
+    const primary=RSS_FEEDS.filter(f=>f.pri===1);
+    const secondary=RSS_FEEDS.filter(f=>f.pri===2);
+    const res=await Promise.allSettled(primary.map(f=>fetchFeedWithFallback(f)));
+    res.forEach((r,i)=>{
+      if(r.status==="fulfilled"&&r.value.length>0){all.push(...r.value);feedsOk++;}
+    });
+    if(all.length<20){
+      const res2=await Promise.allSettled(secondary.map(f=>fetchFeedWithFallback(f)));
+      res2.forEach((r,i)=>{if(r.status==="fulfilled"&&r.value.length>0){all.push(...r.value);feedsOk++;}});
+    }
+    if(all.length>0){
+      const sorted=all.filter(n=>n.ts>0).sort((a,b)=>b.ts-a.ts);
+      const unsorted=all.filter(n=>n.ts===0);
+      const combined=[...sorted,...unsorted];
+      const seen=new Set();
+      const deduped=combined.filter(n=>{
+        const k=n.txt.substring(0,50).replace(/[^A-Z0-9]/g,"");
+        if(seen.has(k))return false;seen.add(k);return true;
+      }).slice(0,60);
+
+      // Detect which items are new (not in previous fetch)
+      const currentKeys=new Set(deduped.map(n=>n.txt.substring(0,40)));
+      const freshKeys=new Set([...currentKeys].filter(k=>!prevKeysRef.current.has(k)));
+      prevKeysRef.current=currentKeys;
+
+      if(freshKeys.size>0){
+        setNewIds(freshKeys);
+        // Clear animation flag after 2.5s
+        setTimeout(()=>setNewIds(new Set()),2500);
+      }
+
+      setNews(deduped);
+      if(setLiveNews)setLiveNews(deduped); // push to App for the scrolling bar
+      setStats({feeds:feedsOk,total:deduped.length,latest:sorted[0]?.dateObj||null});
+    }
+    if(!silent)setLoading(false);
+  }
+
+  // Initial fetch + auto-refresh every 90s silently
+  useEffect(()=>{
+    fetchAll(false);
+    const id=setInterval(()=>fetchAll(true),90*1000);
+    return()=>clearInterval(id);
+  },[]);
+
+  const filtered=filter==="ALL"?news:news.filter(n=>n.cat===filter);
+  const isLive=stats.feeds>0&&news!==INIT_NEWS;
+  const latestStr=stats.latest
+    ?stats.latest.toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})
+    :"—";
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      {/* Status bar */}
+      <div style={{background:"#080d14",borderBottom:`1px solid ${C.border}`,padding:"3px 10px",display:"flex",alignItems:"center",gap:10,flexShrink:0,flexWrap:"wrap"}}>
+        <span style={{color:isLive?C.green:C.orange,fontSize:9,fontWeight:"bold",display:"flex",alignItems:"center",gap:4}}>
+          <span style={{width:6,height:6,borderRadius:"50%",background:isLive?C.green:C.orange,display:"inline-block",animation:isLive?"pulse 2s infinite":"blink 1s infinite"}}/>
+          {isLive?"RSS LIVE":"CHARGEMENT"}
+        </span>
+        {isLive&&<span style={{color:C.dim,fontSize:8}}>{stats.feeds} SOURCES · {stats.total} ARTICLES · DERNIÈRE: {latestStr}</span>}
+        {loading&&<span style={{color:C.orange,fontSize:8,animation:"blink 1s infinite"}}>↺ MAJ EN COURS...</span>}
+        {!loading&&isLive&&<span style={{color:C.dim,fontSize:8}}>↺ AUTO 90s</span>}
+        <button onClick={()=>fetchAll(false)} disabled={loading} style={{marginLeft:"auto",background:"#0a1020",border:`1px solid ${loading?C.border:C.blue}`,color:loading?C.dim:C.blue,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 8px",cursor:"pointer"}}>
+          {loading?"...":"⟳ FORCER MAJ"}
+        </button>
+      </div>
+      {/* Filters */}
+      <div style={{display:"flex",gap:2,padding:"4px 8px",borderBottom:`1px solid ${C.border}`,flexShrink:0,flexWrap:"wrap",alignItems:"center"}}>
+        {cats.map(c=>{
+          const cnt=c==="ALL"?news.length:news.filter(n=>n.cat===c).length;
+          return(
+            <button key={c} onClick={()=>setFilter(c)} style={{
+              background:filter===c?"#0e1828":"transparent",
+              border:`1px solid ${filter===c?C.orange:C.border}`,
+              color:filter===c?C.orange:C.dim,
+              fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 7px",cursor:"pointer"
+            }}>{c} <span style={{color:filter===c?C.orange+"88":C.dim+"66",fontSize:8}}>({cnt})</span></button>
+          );
+        })}
+      </div>
+      {/* Loading skeleton */}
+      {loading&&news===INIT_NEWS&&(
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",flex:1,flexDirection:"column",gap:12}}>
+          <div style={{color:C.orange,fontSize:11,letterSpacing:"0.12em"}}>CONNEXION AUX FLUX RSS...</div>
+          <div style={{color:C.dim,fontSize:9,maxWidth:360,textAlign:"center",lineHeight:1.6}}>
+            Reuters · CNBC · BBC · MarketWatch · FT · WSJ
+          </div>
+          <div style={{width:240,height:2,background:C.border,position:"relative",overflow:"hidden",borderRadius:1}}>
+            <div style={{position:"absolute",height:"100%",background:C.orange,borderRadius:1,animation:"loadbar 1.5s linear infinite"}}/>
+          </div>
+          <div style={{color:C.dim,fontSize:8}}>3 proxies CORS · auto-refresh 90s</div>
+        </div>
+      )}
+      {/* News list */}
+      <div style={{overflow:"auto",flex:1}}>
+        {filtered.length===0&&!loading&&(
+          <div style={{color:C.dim,padding:"20px",textAlign:"center",fontSize:10}}>Aucune news dans cette catégorie.</div>
+        )}
+        {filtered.map((n,i)=>{
+          const isNew=newIds.has(n.txt.substring(0,40));
+          const col=catColor[n.cat]||C.dim;
+          return(
+            <div key={n.txt.substring(0,40)+i}
+              onClick={()=>n.link&&window.open(n.link,"_blank")}
+              style={{
+                padding:"7px 12px",
+                borderBottom:`1px solid ${C.border}22`,
+                display:"flex",gap:10,alignItems:"flex-start",
+                transition:"background .1s",
+                cursor:n.link?"pointer":"default",
+                animation:isNew?"slideIn .4s ease":"none",
+                borderLeft:isNew?`3px solid ${C.green}`:"3px solid transparent",
+                background:isNew?"#0a1f0a":"transparent",
+              }}
+              onMouseEnter={e=>e.currentTarget.style.background=isNew?"#0d2a0d":"#0e1520"}
+              onMouseLeave={e=>e.currentTarget.style.background=isNew?"#0a1f0a":"transparent"}>
+              <span style={{color:C.dim,fontSize:9,flexShrink:0,minWidth:38,paddingTop:1}}>{n.time||"—"}</span>
+              <span style={{
+                background:col+"22",border:`1px solid ${col}44`,
+                color:col,fontSize:8,padding:"2px 5px",
+                flexShrink:0,letterSpacing:"0.06em",whiteSpace:"nowrap",
+                alignSelf:"flex-start",marginTop:1
+              }}>{n.cat}</span>
+              <span style={{color:C.dim,fontSize:9,flexShrink:0,minWidth:68,paddingTop:1}}>[{n.src}]</span>
+              <span style={{color:isNew?C.textBright:C.text,fontSize:11,lineHeight:1.6,flex:1}}>{n.txt}</span>
+              <div style={{display:"flex",gap:4,flexShrink:0,alignSelf:"center"}}>
+                {isNew&&<span style={{color:C.green,fontSize:8,border:`1px solid ${C.green}44`,padding:"1px 4px",letterSpacing:"0.06em"}}>NEW</span>}
+                {n.link&&<span style={{color:C.blue+"88",fontSize:10}}>↗</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+/* ═══════════════════════════════════════════════
+   COMPANY PANEL
+══════════════════════════════════════════════ */
+function CompanyPanel({ticker,assets,apiKey}){
+  const [data,setData]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const asset=assets.find(a=>a.ticker===ticker);
+
+  useEffect(()=>{
+    setLoading(true);setData(null);setError("");
+    if(!apiKey){setError("Clé API Anthropic requise. Ajoutez-la dans ⚙ API KEY en haut.");setLoading(false);return;}
+    fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","x-api-key":apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+      body:JSON.stringify({
+        model:"claude-sonnet-4-5",max_tokens:2000,
+        system:"Retourne UNIQUEMENT un JSON valide sans markdown.",
+        messages:[{role:"user",content:`Données financières complètes pour ${ticker}. Retourne ce JSON exact: {"overview":{"name":"","sector":"","subsector":"","ceo":"","employees":"","founded":"","hq":"","website":"","description":""},"metrics":{"market_cap":"","pe_ratio":"","eps":"","revenue_ttm":"","gross_margin":"","net_margin":"","roe":"","debt_equity":"","dividend_yield":"","52w_high":"","52w_low":""},"quarterly":[{"q":"Q4 2025","rev":"","eps_actual":"","eps_est":""},{"q":"Q3 2025","rev":"","eps_actual":"","eps_est":""},{"q":"Q2 2025","rev":"","eps_actual":"","eps_est":""},{"q":"Q1 2025","rev":"","eps_actual":"","eps_est":""}],"annual":[{"year":2025,"revenue":""},{"year":2024,"revenue":""},{"year":2023,"revenue":""},{"year":2022,"revenue":""},{"year":2021,"revenue":""}],"news":[{"date":"","src":"","headline":""},{"date":"","src":"","headline":""},{"date":"","src":"","headline":""}],"risks":["","",""],"catalysts":["","",""]}`}],
+        tools:[{type:"web_search_20250305",name:"web_search"}]
+      })
+    }).then(r=>r.json()).then(d=>{
+      const raw=d.content?.filter(b=>b.type==="text").map(b=>b.text).join("")||"";
+      const clean=raw.replace(/```json|```/g,"").trim();
+      const startIdx=clean.indexOf("{"),endIdx=clean.lastIndexOf("}");
+      if(startIdx>=0&&endIdx>startIdx){
+        setData(JSON.parse(clean.substring(startIdx,endIdx+1)));
+      }else{setError("Données non disponibles pour ce ticker.");}
+      setLoading(false);
+    }).catch(e=>{setError("Erreur API: "+e.message);setLoading(false);});
+  },[ticker,apiKey]);
+
+  if(loading)return(
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"100%",gap:14}}>
+      <div style={{color:C.orange,fontSize:13,letterSpacing:"0.15em"}}>CHARGEMENT {ticker}</div>
+      <div style={{color:C.dim,fontSize:10}}>RECHERCHE WEB EN COURS...</div>
+      <div style={{width:220,height:3,background:C.border,position:"relative",overflow:"hidden",borderRadius:2}}>
+        <div style={{position:"absolute",height:"100%",background:C.orange,borderRadius:2,animation:"loadbar 1.5s linear infinite"}}/>
+      </div>
+    </div>
+  );
+  if(error)return<div style={{padding:20,color:C.red,fontSize:11}}>{error}</div>;
+  if(!data)return null;
+
+  const up=asset?asset.change>=0:true;
+  const ov=data.overview||{},mx=data.metrics||{};
+
+  return(
+    <div style={{overflow:"auto",height:"100%"}}>
+      {/* Header */}
+      <div style={{background:"#080e18",borderBottom:`1px solid ${C.border}`,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexShrink:0}}>
+        <div>
+          <div style={{display:"flex",alignItems:"baseline",gap:12,flexWrap:"wrap"}}>
+            <span style={{color:C.orange,fontSize:20,fontWeight:"bold"}}>{ticker}</span>
+            <span style={{color:C.textBright,fontSize:12}}>{ov.name||asset?.name}</span>
+            <span style={{background:C.border,padding:"1px 7px",fontSize:9,color:C.dim,letterSpacing:"0.1em"}}>{asset?.cat||"EQUITY"}</span>
+            {asset?.live&&<span style={{color:C.green,fontSize:9,border:`1px solid ${C.green}33`,padding:"1px 5px"}}>●LIVE</span>}
+          </div>
+          <div style={{color:C.dim,fontSize:10,marginTop:5,maxWidth:600,lineHeight:1.5}}>{ov.description?.substring(0,140)}...</div>
+        </div>
+        <div style={{textAlign:"right",flexShrink:0,marginLeft:16}}>
+          <div style={{color:up?C.green:C.red,fontSize:22,fontWeight:"bold"}}>{asset?fmtPrice(asset.price,asset.cat):"—"}</div>
+          <div style={{color:up?C.green:C.red,fontSize:11}}>{up?"+":""}{asset?.change?.toFixed(2)||"0.00"}%</div>
+          {ov.website&&<a href={ov.website} target="_blank" rel="noopener noreferrer" style={{color:C.blue,fontSize:9,textDecoration:"none",display:"block",marginTop:4}}>↗ {ov.website}</a>}
+        </div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"3px",padding:"3px"}}>
+        {/* Overview */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border}`,padding:"8px 10px"}}>
+          <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>PROFIL ENTREPRISE</div>
+          {[["SECTEUR",ov.sector],["CEO",ov.ceo],["EMPLOYÉS",ov.employees],["FONDÉE",ov.founded],["SIÈGE",ov.hq]].map(([k,v])=>v&&(
+            <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:`1px solid ${C.border}22`}}>
+              <span style={{color:C.dim,fontSize:9}}>{k}</span>
+              <span style={{color:C.text,fontSize:10,textAlign:"right",maxWidth:160}}>{v}</span>
+            </div>
+          ))}
+        </div>
+        {/* Metrics */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border}`,padding:"8px 10px"}}>
+          <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>MÉTRIQUES CLÉS</div>
+          {Object.entries(mx).map(([k,v])=>v&&(
+            <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:`1px solid ${C.border}22`}}>
+              <span style={{color:C.dim,fontSize:9}}>{k.replace(/_/g," ").toUpperCase()}</span>
+              <span style={{color:C.textBright,fontSize:10,fontWeight:"bold"}}>{v}</span>
+            </div>
+          ))}
+        </div>
+        {/* News */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border}`,padding:"8px 10px"}}>
+          <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>DERNIÈRES NEWS</div>
+          {(data.news||[]).map((n,i)=>(
+            <div key={i} style={{padding:"5px 0",borderBottom:`1px solid ${C.border}22`}}>
+              <div style={{color:C.dim,fontSize:8}}>{n.date} · {n.src}</div>
+              <div style={{color:C.text,fontSize:10,lineHeight:1.5,marginTop:2}}>{n.headline}</div>
+            </div>
+          ))}
+          {(data.risks||[]).length>0&&(
+            <div style={{marginTop:8}}>
+              <div style={{color:C.red,fontSize:9,letterSpacing:"0.1em",marginBottom:4}}>RISQUES CLÉS</div>
+              {data.risks.slice(0,2).map((r,i)=><div key={i} style={{color:C.dim,fontSize:9,lineHeight:1.5}}>▸ {r}</div>)}
+            </div>
+          )}
+        </div>
+        {/* Quarterly */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border}`,padding:"8px 10px",gridColumn:"1/3"}}>
+          <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>RÉSULTATS TRIMESTRIELS</div>
+          {(data.quarterly||[]).length>0?(
+            <table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+              <thead><tr>{["TRIMESTRE","REVENU","EPS RÉEL","EPS EST.","RÉSULTAT"].map(h=>(
+                <th key={h} style={{padding:"3px 8px",color:C.dim,textAlign:"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal"}}>{h}</th>
+              ))}</tr></thead>
+              <tbody>{(data.quarterly||[]).map((q,i)=>{
+                const beat=parseFloat(q.eps_actual)>=parseFloat(q.eps_est);
+                return(
+                  <tr key={i} style={{borderBottom:`1px solid ${C.border}22`}}>
+                    <td style={{padding:"4px 8px",color:C.yellow}}>{q.q}</td>
+                    <td style={{padding:"4px 8px",textAlign:"right",color:C.text}}>{q.rev}</td>
+                    <td style={{padding:"4px 8px",textAlign:"right",color:C.textBright,fontWeight:"bold"}}>{q.eps_actual}</td>
+                    <td style={{padding:"4px 8px",textAlign:"right",color:C.dim}}>{q.eps_est}</td>
+                    <td style={{padding:"4px 8px",textAlign:"right",color:beat?C.green:C.red,fontWeight:"bold"}}>{beat?"▲ BEAT":"▼ MISS"}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          ):<div style={{color:C.dim,fontSize:10}}>DONNÉES INDISPONIBLES</div>}
+        </div>
+        {/* Annual */}
+        <div style={{background:C.panel3,border:`1px solid ${C.border}`,padding:"8px 10px"}}>
+          <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:8}}>REVENU ANNUEL</div>
+          {(data.annual||[]).map((y,i)=>{
+            const nums=(data.annual||[]).map(a=>parseFloat(String(a.revenue).replace(/[^0-9.]/g,""))||0);
+            const max=Math.max(...nums)||1;
+            const v=parseFloat(String(y.revenue).replace(/[^0-9.]/g,""))||0;
+            return(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                <span style={{color:C.dim,fontSize:9,width:36}}>{y.year}</span>
+                <div style={{flex:1,height:10,background:`${C.border}55`,position:"relative"}}>
+                  <div style={{position:"absolute",left:0,top:0,height:"100%",width:`${max?(v/max)*100:50}%`,background:`${C.blue}88`,transition:"width .5s"}}/>
+                </div>
+                <span style={{color:C.textBright,fontSize:9,width:64,textAlign:"right"}}>{y.revenue}</span>
+              </div>
+            );
+          })}
+          {(data.catalysts||[]).length>0&&(
+            <div style={{marginTop:10}}>
+              <div style={{color:C.green,fontSize:9,letterSpacing:"0.1em",marginBottom:4}}>CATALYSEURS</div>
+              {data.catalysts.map((c,i)=><div key={i} style={{color:C.dim,fontSize:9,lineHeight:1.5}}>▲ {c}</div>)}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   WATCHLIST TABLE (reusable)
+══════════════════════════════════════════════ */
+function WatchTable({assets,chartData,flashMap,onGo,showAll=false,catFilter=null}){
+  const list=catFilter?assets.filter(a=>a.cat===catFilter):assets;
+  return(
+    <div style={{overflow:"auto",height:"100%"}}>
+      <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+        <thead>
+          <tr style={{background:"#070c14",position:"sticky",top:0,zIndex:1}}>
+            {["TICKER","NOM","PRIX","CHG%","GRAPH","SOURCE"].map((h,i)=>(
+              <th key={h} style={{padding:"4px 8px",color:C.dim,textAlign:i<2?"left":"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:9,letterSpacing:"0.08em",whiteSpace:"nowrap"}}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {list.map(a=>{
+            const up=a.change>=0;
+            const flashCls=flashMap[a.ticker]==="up"?"flash-up":flashMap[a.ticker]==="down"?"flash-dn":"";
+            return(
+              <tr key={a.ticker} className={flashCls} onClick={()=>onGo(a.ticker)}
+                style={{borderBottom:`1px solid ${C.border}22`,cursor:"pointer",transition:"background .15s"}}
+                onMouseEnter={e=>e.currentTarget.style.background="#0e1826"}
+                onMouseLeave={e=>e.currentTarget.style.background=""}>
+                <td style={{padding:"5px 8px",color:C.orange,fontWeight:"bold"}}>{a.ticker}</td>
+                <td style={{padding:"5px 8px",color:C.dim,fontSize:9}}>{a.name}</td>
+                <td style={{padding:"5px 8px",textAlign:"right",color:up?C.green:C.red,fontWeight:"bold",fontSize:12}}>{fmtPrice(a.price,a.cat)}</td>
+                <td style={{padding:"5px 8px",textAlign:"right",color:up?C.green:C.red}}>
+                  <span style={{fontSize:8}}>{up?"▲":"▼"}</span>{Math.abs(a.change).toFixed(2)}%
+                </td>
+                <td style={{padding:"3px 8px",textAlign:"right"}}>
+                  <Spark data={chartData[a.ticker]||[]} color={up?C.green:C.red} w={70} h={22}/>
+                </td>
+                <td style={{padding:"5px 8px",textAlign:"right"}}>
+                  <span style={{fontSize:9,color:a.live?C.green:C.dim,border:`1px solid ${a.live?C.green+"44":C.border}`,padding:"1px 5px"}}>{a.live?"●LIVE":"SIM"}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   OVERVIEW PANEL
+══════════════════════════════════════════════ */
+function OverviewPanel({assets,chartData,flashMap,onGo}){
+  const sections=[
+    {title:"INDICES GLOBAUX",color:C.blue,   cat:"INDEX"},
+    {title:"FOREX",         color:C.cyan,   cat:"FX"},
+    {title:"CRYPTO",        color:C.purple, cat:"CRYPTO"},
+    {title:"COMMODITÉS",    color:C.yellow, cat:"CMDTY"},
+    {title:"OBLIGATIONS",   color:C.orange, cat:"BONDS"},
+    {title:"ACTIONS",       color:C.green,  cat:"EQUITY"},
+  ];
+  return(
+    <div style={{overflow:"auto",height:"100%",padding:"3px"}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"3px"}}>
+        {sections.map(({title,color,cat})=>{
+          const items=assets.filter(a=>a.cat===cat);
+          return(
+            <div key={cat} style={{background:C.panel3,border:`1px solid ${C.border}`}}>
+              <div style={{padding:"5px 10px",borderBottom:`1px solid ${C.border}`,color,fontSize:9,letterSpacing:"0.12em",display:"flex",justifyContent:"space-between"}}>
+                <span>{title}</span>
+                <span style={{color:C.dim}}>{items.filter(a=>a.live).length}/{items.length} LIVE</span>
+              </div>
+              {items.slice(0,cat==="EQUITY"?4:items.length).map(a=>{
+                const up=a.change>=0;
+                const flashCls=flashMap[a.ticker]==="up"?"flash-up":flashMap[a.ticker]==="down"?"flash-dn":"";
+                return(
+                  <div key={a.ticker} className={flashCls} onClick={()=>onGo(a.ticker)}
+                    style={{padding:"5px 10px",borderBottom:`1px solid ${C.border}22`,display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",transition:"background .15s"}}
+                    onMouseEnter={e=>e.currentTarget.style.background="#0e1826"}
+                    onMouseLeave={e=>e.currentTarget.style.background=""}>
+                    <div>
+                      <span style={{color:C.orange,fontSize:10,fontWeight:"bold"}}>{a.ticker}</span>
+                      {a.live&&<span style={{color:C.green,fontSize:8,marginLeft:5}}>●</span>}
+                      <div style={{color:C.dim,fontSize:8,marginTop:1}}>{a.name.substring(0,18)}</div>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:8}}>
+                      <Spark data={chartData[a.ticker]||[]} color={up?C.green:C.red} w={50} h={20}/>
+                      <div style={{textAlign:"right"}}>
+                        <div style={{color:up?C.green:C.red,fontSize:11,fontWeight:"bold"}}>{fmtPrice(a.price,a.cat)}</div>
+                        <div style={{color:up?C.green:C.red,fontSize:9}}>{up?"+":""}{a.change.toFixed(2)}%</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   IPO PANEL
+══════════════════════════════════════════════ */
+const STATIC_IPOS=[
+  {symbol:"KLAI",  company:"KLAI CORP",              exchange:"NASDAQ",priceRange:"$14–$16", shares:"5.2M",  date:"2026-03-05",status:"UPCOMING",sector:"FINTECH"},
+  {symbol:"MNTN",  company:"MOUNTAIN HEALTH TECH",   exchange:"NYSE",  priceRange:"$18–$21", shares:"8.0M",  date:"2026-03-11",status:"UPCOMING",sector:"HEALTH TECH"},
+  {symbol:"VELO",  company:"VELOCITY ROBOTICS",      exchange:"NASDAQ",priceRange:"$12–$15", shares:"6.5M",  date:"2026-03-18",status:"UPCOMING",sector:"ROBOTICS"},
+  {symbol:"PRISM", company:"PRISM AI SYSTEMS",       exchange:"NYSE",  priceRange:"$20–$24", shares:"10M",   date:"2026-03-25",status:"UPCOMING",sector:"AI/ML"},
+  {symbol:"NOVA",  company:"NOVA QUANTUM COMPUTING", exchange:"NASDAQ",priceRange:"$28–$32", shares:"4.0M",  date:"2026-04-02",status:"UPCOMING",sector:"QUANTUM"},
+  {symbol:"REZI",  company:"REZI FINANCIAL",         exchange:"NYSE",  priceRange:"$10–$12", shares:"12M",   date:"2026-04-08",status:"UPCOMING",sector:"FINTECH"},
+  {symbol:"HALO",  company:"HALO SPACE VENTURES",    exchange:"NASDAQ",priceRange:"$16–$19", shares:"7.0M",  date:"2026-04-15",status:"UPCOMING",sector:"AEROSPACE"},
+  {symbol:"CLNR",  company:"CLEARNER ENERGY CORP",   exchange:"NYSE",  priceRange:"$8–$11",  shares:"15M",   date:"2026-04-22",status:"FILED",   sector:"CLEAN ENERGY"},
+  {symbol:"AXON2", company:"AXON NEUROSCIENCE INC",  exchange:"NASDAQ",priceRange:"TBD",     shares:"9.5M",  date:"Q2 2026",   status:"FILED",   sector:"BIOTECH"},
+  {symbol:"DEFY",  company:"DEFY TECHNOLOGIES",      exchange:"NASDAQ",priceRange:"$22–$26", shares:"6.0M",  date:"2026-02-12",status:"PRICED",  sector:"CYBERSEC"},
+  {symbol:"ZETA",  company:"ZETA DATA PLATFORMS",    exchange:"NYSE",  priceRange:"$17",     shares:"8.5M",  date:"2026-02-05",status:"PRICED",  sector:"DATA"},
+  {symbol:"FLUX",  company:"FLUX SEMICONDUCTOR",     exchange:"NASDAQ",priceRange:"$31",     shares:"5.5M",  date:"2026-01-28",status:"TRADING", sector:"SEMICON"},
+  {symbol:"ORBIT", company:"ORBIT SPACE SYSTEMS",    exchange:"NYSE",  priceRange:"$19",     shares:"11M",   date:"2026-01-20",status:"TRADING", sector:"AEROSPACE"},
+  {symbol:"NEXUS", company:"NEXUS BIOMEDICAL",       exchange:"NASDAQ",priceRange:"$14",     shares:"7.2M",  date:"2026-01-14",status:"TRADING", sector:"BIOTECH"},
+];
+
+function IPOPanel(){
+  const [ipos,setIpos]=useState(STATIC_IPOS);
+  const [loading,setLoading]=useState(false);
+  const [isLive,setIsLive]=useState(false);
+  const [filter,setFilter]=useState("ALL");
+  const statusColor={UPCOMING:C.orange,FILED:C.yellow,PRICED:C.blue,TRADING:C.green};
+  const statuses=["ALL","UPCOMING","FILED","PRICED","TRADING"];
+
+  async function fetchLive(){
+    setLoading(true);
+    const data=await fetchIPOCalendar();
+    if(data&&data.length>0){
+      const mapped=data.map(r=>({
+        symbol:r.symbol||"—",
+        company:r.company||r.companyName||"—",
+        exchange:r.exchange||"—",
+        priceRange:r.priceRange||r.offerPrice||"TBD",
+        shares:r.shares||"—",
+        date:r.date||r.ipoDate||"—",
+        status:r.status||"UPCOMING",
+        sector:r.sector||"—",
+      }));
+      setIpos([...mapped,...STATIC_IPOS].slice(0,30));
+      setIsLive(true);
+    }
+    setLoading(false);
+  }
+
+  useEffect(()=>{fetchLive();},[]);
+
+  const filtered=filter==="ALL"?ipos:ipos.filter(i=>i.status===filter);
+  const totalRaise=ipos.filter(i=>i.status==="UPCOMING"||i.status==="FILED").length;
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      {/* Header stats */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"2px",padding:"4px",flexShrink:0}}>
+        {[
+          {l:"IPOs PRÉVUES",v:ipos.filter(i=>i.status==="UPCOMING").length,c:C.orange},
+          {l:"EN COURS (FILED)",v:ipos.filter(i=>i.status==="FILED").length,c:C.yellow},
+          {l:"PRICÉES",v:ipos.filter(i=>i.status==="PRICED").length,c:C.blue},
+          {l:"EN TRADING",v:ipos.filter(i=>i.status==="TRADING").length,c:C.green},
+        ].map(s=>(
+          <div key={s.l} style={{background:C.panel3,border:`1px solid ${C.border2}`,padding:"6px 10px"}}>
+            <div style={{color:C.dim,fontSize:8,letterSpacing:"0.1em",marginBottom:3}}>{s.l}</div>
+            <div style={{color:s.c,fontSize:18,fontWeight:"bold"}}>{s.v}</div>
+          </div>
+        ))}
+      </div>
+      {/* Controls */}
+      <div style={{display:"flex",gap:3,padding:"4px 8px",borderBottom:`1px solid ${C.border}`,flexShrink:0,flexWrap:"wrap",alignItems:"center"}}>
+        {statuses.map(s=>(
+          <button key={s} onClick={()=>setFilter(s)} style={{
+            background:filter===s?"#0e1828":"transparent",
+            border:`1px solid ${filter===s?C.orange:C.border}`,
+            color:filter===s?C.orange:C.dim,
+            fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 7px",cursor:"pointer"
+          }}>{s}</button>
+        ))}
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8}}>
+          <span style={{color:isLive?C.green:C.dim,fontSize:8}}>{isLive?"● YAHOO LIVE":"● DONNÉES LOCALES"}</span>
+          <button onClick={fetchLive} disabled={loading} style={{background:"#0a1020",border:`1px solid ${C.blue}`,color:loading?C.dim:C.blue,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 8px",cursor:"pointer"}}>
+            {loading?"...":"⟳ MAJ"}
+          </button>
+        </div>
+      </div>
+      {/* Table */}
+      <div style={{overflow:"auto",flex:1}}>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+          <thead><tr style={{background:"#070c14",position:"sticky",top:0,zIndex:1}}>
+            {["TICKER","ENTREPRISE","SECTEUR","BOURSE","PRIX / RANGE","ACTIONS","DATE","STATUT"].map((h,i)=>(
+              <th key={h} style={{padding:"5px 8px",color:C.dim,textAlign:i<3?"left":"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:8,letterSpacing:"0.08em",whiteSpace:"nowrap"}}>{h}</th>
+            ))}
+          </tr></thead>
+          <tbody>
+            {filtered.map((ipo,i)=>{
+              const sc=statusColor[ipo.status]||C.dim;
+              return(
+                <tr key={i} style={{borderBottom:`1px solid ${C.border}22`}}
+                  onMouseEnter={e=>e.currentTarget.style.background="#0e1826"}
+                  onMouseLeave={e=>e.currentTarget.style.background=""}>
+                  <td style={{padding:"6px 8px",color:C.orange,fontWeight:"bold"}}>{ipo.symbol}</td>
+                  <td style={{padding:"6px 8px",color:C.textBright,maxWidth:180}}>{ipo.company}</td>
+                  <td style={{padding:"6px 8px"}}>
+                    <span style={{background:C.border2+"88",border:`1px solid ${C.border2}`,color:C.cyan,fontSize:8,padding:"1px 5px",letterSpacing:"0.06em"}}>{ipo.sector}</span>
+                  </td>
+                  <td style={{padding:"6px 8px",textAlign:"right",color:C.dim}}>{ipo.exchange}</td>
+                  <td style={{padding:"6px 8px",textAlign:"right",color:C.yellow,fontWeight:"bold"}}>{ipo.priceRange}</td>
+                  <td style={{padding:"6px 8px",textAlign:"right",color:C.text}}>{ipo.shares}</td>
+                  <td style={{padding:"6px 8px",textAlign:"right",color:C.text}}>{ipo.date}</td>
+                  <td style={{padding:"6px 8px",textAlign:"right"}}>
+                    <span style={{color:sc,border:`1px solid ${sc}44`,fontSize:8,padding:"2px 6px",fontWeight:"bold",letterSpacing:"0.08em"}}>{ipo.status}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{padding:"4px 10px",borderTop:`1px solid ${C.border}`,color:C.dim,fontSize:8,flexShrink:0}}>
+        Sources: Yahoo Finance IPO Calendar · SEC EDGAR S-1 Filings · Données locales en fallback
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   EARNINGS / FINANCIAL REPORTS PANEL
+══════════════════════════════════════════════ */
+const STATIC_EARNINGS=[
+  {ticker:"NVDA", company:"NVIDIA CORP",     date:"2026-02-26",time:"AMC",epsEst:"$0.84",epsActual:"$0.89",surprise:"+6.0%",rev:"$39.3B",beat:true},
+  {ticker:"MSFT", company:"MICROSOFT",       date:"2026-02-26",time:"AMC",epsEst:"$3.14",epsActual:"$3.23",surprise:"+2.9%",rev:"$69.6B",beat:true},
+  {ticker:"GOOGL",company:"ALPHABET",        date:"2026-02-27",time:"AMC",epsEst:"$2.01",epsActual:"$2.15",surprise:"+7.0%",rev:"$96.5B",beat:true},
+  {ticker:"AMZN", company:"AMAZON",          date:"2026-02-28",time:"AMC",epsEst:"$1.48",epsActual:"$1.86",surprise:"+25.7%",rev:"$187B",beat:true},
+  {ticker:"META",  company:"META PLATFORMS", date:"2026-03-05",time:"AMC",epsEst:"$6.65",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"AAPL", company:"APPLE INC",       date:"2026-03-05",time:"AMC",epsEst:"$2.35",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"TSLA", company:"TESLA INC",       date:"2026-03-12",time:"AMC",epsEst:"$0.58",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"JPM",  company:"JPMORGAN CHASE",  date:"2026-03-17",time:"BMO",epsEst:"$4.60",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"GS",   company:"GOLDMAN SACHS",   date:"2026-03-18",time:"BMO",epsEst:"$10.20",epsActual:"—",   surprise:"—",    rev:"—",   beat:null},
+  {ticker:"LLY",  company:"ELI LILLY",       date:"2026-03-19",time:"BMO",epsEst:"$5.48",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"ORCL", company:"ORACLE CORP",     date:"2026-03-24",time:"AMC",epsEst:"$1.61",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+  {ticker:"XOM",  company:"EXXON MOBIL",     date:"2026-04-02",time:"BMO",epsEst:"$1.94",epsActual:"—",    surprise:"—",    rev:"—",   beat:null},
+];
+
+function EarningsPanel(){
+  const [earnings,setEarnings]=useState(STATIC_EARNINGS);
+  const [loading,setLoading]=useState(false);
+  const [isLive,setIsLive]=useState(false);
+  const [filter,setFilter]=useState("ALL");
+  const today=new Date();
+  const todayStr=today.toISOString().split("T")[0];
+
+  async function fetchLive(){
+    setLoading(true);
+    const data=await fetchEarningsCalendar();
+    if(data&&data.length>3){
+      const merged=[...data.map(r=>({...r,beat:r.epsActual&&r.epsEst?parseFloat(r.epsActual)>=parseFloat(r.epsEst):null})),...STATIC_EARNINGS].slice(0,40);
+      const seen=new Set();
+      const deduped=merged.filter(e=>{if(seen.has(e.ticker))return false;seen.add(e.ticker);return true;});
+      setEarnings(deduped);
+      setIsLive(true);
+    }
+    setLoading(false);
+  }
+  useEffect(()=>{fetchLive();},[]);
+
+  const upcoming=earnings.filter(e=>!e.epsActual||e.epsActual==="—");
+  const reported=earnings.filter(e=>e.epsActual&&e.epsActual!=="—");
+  const filtered=filter==="UPCOMING"?upcoming:filter==="REPORTED"?reported:earnings;
+  const beatCount=reported.filter(e=>e.beat===true).length;
+  const missCount=reported.filter(e=>e.beat===false).length;
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      {/* Stats */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"2px",padding:"4px",flexShrink:0}}>
+        {[
+          {l:"À VENIR",v:upcoming.length,c:C.orange},
+          {l:"RAPPORTÉS",v:reported.length,c:C.text},
+          {l:"BEAT ESTIM.",v:beatCount,c:C.green},
+          {l:"MISS ESTIM.",v:missCount,c:C.red},
+        ].map(s=>(
+          <div key={s.l} style={{background:C.panel3,border:`1px solid ${C.border2}`,padding:"6px 10px"}}>
+            <div style={{color:C.dim,fontSize:8,letterSpacing:"0.1em",marginBottom:3}}>{s.l}</div>
+            <div style={{color:s.c,fontSize:18,fontWeight:"bold"}}>{s.v}</div>
+          </div>
+        ))}
+      </div>
+      {/* Controls */}
+      <div style={{display:"flex",gap:3,padding:"4px 8px",borderBottom:`1px solid ${C.border}`,flexShrink:0,alignItems:"center",flexWrap:"wrap"}}>
+        {["ALL","UPCOMING","REPORTED"].map(f=>(
+          <button key={f} onClick={()=>setFilter(f)} style={{
+            background:filter===f?"#0e1828":"transparent",
+            border:`1px solid ${filter===f?C.orange:C.border}`,
+            color:filter===f?C.orange:C.dim,
+            fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 7px",cursor:"pointer"
+          }}>{f}</button>
+        ))}
+        <div style={{marginLeft:"auto",display:"flex",gap:8,alignItems:"center"}}>
+          <span style={{color:isLive?C.green:C.dim,fontSize:8}}>{isLive?"● YAHOO LIVE":"● DONNÉES LOCALES"}</span>
+          <button onClick={fetchLive} disabled={loading} style={{background:"#0a1020",border:`1px solid ${C.blue}`,color:loading?C.dim:C.blue,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 8px",cursor:"pointer"}}>
+            {loading?"...":"⟳ MAJ"}
+          </button>
+        </div>
+      </div>
+      {/* Table */}
+      <div style={{overflow:"auto",flex:1}}>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+          <thead><tr style={{background:"#070c14",position:"sticky",top:0,zIndex:1}}>
+            {["TICKER","ENTREPRISE","DATE","HEURE","EPS EST.","EPS RÉEL","SURPRISE","REVENU","RÉSULTAT"].map((h,i)=>(
+              <th key={h} style={{padding:"5px 8px",color:C.dim,textAlign:i<2?"left":"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:8,whiteSpace:"nowrap"}}>{h}</th>
+            ))}
+          </tr></thead>
+          <tbody>
+            {filtered.map((e,i)=>{
+              const isPast=e.date&&e.date<todayStr;
+              return(
+                <tr key={i} style={{borderBottom:`1px solid ${C.border}22`,opacity:isPast&&e.beat===null?0.6:1}}
+                  onMouseEnter={ev=>ev.currentTarget.style.background="#0e1826"}
+                  onMouseLeave={ev=>ev.currentTarget.style.background=""}>
+                  <td style={{padding:"5px 8px",color:C.orange,fontWeight:"bold"}}>{e.ticker}</td>
+                  <td style={{padding:"5px 8px",color:C.text,fontSize:9}}>{e.company}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:e.date===todayStr?C.yellow:C.dim,fontWeight:e.date===todayStr?"bold":"normal"}}>{e.date}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right"}}>
+                    <span style={{color:e.time==="BMO"?C.cyan:C.orange,fontSize:9,border:`1px solid ${e.time==="BMO"?C.cyan+"33":C.orange+"33"}`,padding:"1px 4px"}}>{e.time||"—"}</span>
+                  </td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:C.dim}}>{e.epsEst}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:e.epsActual&&e.epsActual!=="—"?C.textBright:C.dim+"66",fontWeight:"bold"}}>{e.epsActual||"—"}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:e.beat===true?C.green:e.beat===false?C.red:C.dim}}>{e.surprise||"—"}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:C.text}}>{e.rev||"—"}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right"}}>
+                    {e.beat===true&&<span style={{color:C.green,border:`1px solid ${C.green}44`,fontSize:8,padding:"2px 5px",fontWeight:"bold"}}>▲ BEAT</span>}
+                    {e.beat===false&&<span style={{color:C.red,border:`1px solid ${C.red}44`,fontSize:8,padding:"2px 5px",fontWeight:"bold"}}>▼ MISS</span>}
+                    {e.beat===null&&<span style={{color:C.dim,fontSize:8,padding:"2px 5px"}}>EN ATTENTE</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{padding:"4px 10px",borderTop:`1px solid ${C.border}`,color:C.dim,fontSize:8,display:"flex",gap:10,flexShrink:0}}>
+        <span>BMO = Before Market Open · AMC = After Market Close</span>
+        <span style={{marginLeft:"auto"}}>Source: Yahoo Finance Earnings Calendar</span>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   TOP MOVERS PANEL
+══════════════════════════════════════════════ */
+function TopMovers({assets,onGo}){
+  const gainers=[...assets].sort((a,b)=>b.change-a.change).slice(0,12);
+  const losers=[...assets].sort((a,b)=>a.change-b.change).slice(0,12);
+  return(
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"3px",height:"100%",overflow:"hidden"}}>
+      {[{title:"TOP GAINERS",items:gainers,color:C.green},{title:"TOP LOSERS",items:losers,color:C.red}].map(({title,items,color})=>(
+        <div key={title} style={{background:C.panel3,border:`1px solid ${C.border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div style={{padding:"5px 10px",borderBottom:`1px solid ${C.border}`,color,fontSize:9,letterSpacing:"0.12em",flexShrink:0}}>{title}</div>
+          <div style={{overflow:"auto",flex:1}}>
+            <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+              <thead><tr style={{background:"#080d14",position:"sticky",top:0}}>
+                {["#","TICKER","NOM","PRIX","VAR%"].map((h,i)=>(
+                  <th key={h} style={{padding:"4px 8px",color:C.dim,textAlign:i<3?"left":"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:9}}>{h}</th>
+                ))}
+              </tr></thead>
+              <tbody>{items.map((a,i)=>(
+                <tr key={a.ticker} onClick={()=>onGo(a.ticker)} style={{borderBottom:`1px solid ${C.border}22`,cursor:"pointer"}}
+                  onMouseEnter={e=>e.currentTarget.style.background="#0e1826"} onMouseLeave={e=>e.currentTarget.style.background=""}>
+                  <td style={{padding:"5px 8px",color:C.dim}}>{i+1}</td>
+                  <td style={{padding:"5px 8px",color:C.orange,fontWeight:"bold"}}>{a.ticker}</td>
+                  <td style={{padding:"5px 8px",color:C.dim,fontSize:9}}>{a.name.substring(0,16)}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:C.textBright}}>{fmtPrice(a.price,a.cat)}</td>
+                  <td style={{padding:"5px 8px",textAlign:"right",color:a.change>=0?C.green:C.red,fontWeight:"bold"}}>
+                    {a.change>=0?"+":""}{a.change.toFixed(2)}%
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   MAIN APP
+══════════════════════════════════════════════ */
+function App(){
+  const [assets,setAssets]=useState(ASSET_DEFS.map(a=>({...a,price:a.base,change:0,live:false})));
+  const [chartData,setChartData]=useState({});
+  const [flashMap,setFlashMap]=useState({});
+  const [command,setCommand]=useState("");
+  const [view,setView]=useState("OVERVIEW");
+  const [company,setCompany]=useState(null);
+  const [liveNews,setLiveNews]=useState(INIT_NEWS);
+  const [showTuto,setShowTuto]=useState(true);
+  const [apiKey,setApiKey]=useState(localStorage.getItem("of_apikey")||"");
+  const [showKeyInput,setShowKeyInput]=useState(false);
+  const [keyTmp,setKeyTmp]=useState("");
+  const [priceStatus,setPriceStatus]=useState("Initialisation...");
+  const [now,setNow]=useState(new Date());
+  const tickerRef=useRef(null);
+  const offsetRef=useRef(0);
+  const animRef=useRef(null);
+  const newsTickerRef=useRef(null);
+  const newsOffsetRef=useRef(0);
+  const newsAnimRef=useRef(null);
+
+  // Clock
+  useEffect(()=>{const id=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(id);},[]);
+
+  // Init sparklines
+  useEffect(()=>{
+    const cd={};
+    ASSET_DEFS.forEach(a=>{
+      let p=a.base*(0.95+Math.random()*.05);
+      const arr=[];for(let i=0;i<80;i++){p=p*(1+(Math.random()-.5)*a.vol);arr.push(p);}
+      cd[a.ticker]=arr;
+    });
+    setChartData(cd);
+  },[]);
+
+  // Fetch real prices
+  const fetchPrices=useCallback(async()=>{
+    setPriceStatus("Récupération des prix live...");
+    const realPrices=await fetchRealPrices(ASSET_DEFS);
+    const count=Object.keys(realPrices).length;
+    setPriceStatus(`${count} prix live — ${ASSET_DEFS.length-count} simulés`);
+    setAssets(prev=>prev.map(a=>{
+      const rp=realPrices[a.ticker];
+      if(rp){
+        const base=a.base;
+        const newChg=((rp.price-base)/base)*100;
+        return{...a,price:rp.price,change:rp.change24h||newChg,live:true};
+      }
+      return a;
+    }));
+  },[]);
+
+  useEffect(()=>{fetchPrices();const id=setInterval(fetchPrices,30000);return()=>clearInterval(id);},[fetchPrices]);
+
+  // Simulate small tick for non-live assets
+  useEffect(()=>{
+    const id=setInterval(()=>{
+      const fm={};
+      setAssets(prev=>{
+        const next=prev.map(a=>{
+          if(a.live)return a;// don't simulate live assets
+          const d=(Math.random()-.49)*a.vol;
+          const np=Math.max(a.price*(1+d),0.0001);
+          fm[a.ticker]=d>0?"up":"down";
+          return{...a,price:np,change:((np-a.base)/a.base)*100};
+        });
+        // Also flash live assets occasionally
+        prev.filter(a=>a.live).forEach(a=>{if(Math.random()<.2)fm[a.ticker]=a.change>=0?"up":"down";});
+        setFlashMap({...fm});
+        setTimeout(()=>setFlashMap({}),500);
+        setChartData(cd=>{
+          const n={...cd};
+          next.forEach(a=>{n[a.ticker]=[...(n[a.ticker]||[]),a.price].slice(-80);});
+          return n;
+        });
+        return next;
+      });
+    },1200);
+    return()=>clearInterval(id);
+  },[]);
+
+
+  // Ticker tape scroll
+  useEffect(()=>{
+    const step=()=>{
+      offsetRef.current-=0.55;
+      if(tickerRef.current){
+        const tw=tickerRef.current.scrollWidth/2;
+        if(Math.abs(offsetRef.current)>=tw)offsetRef.current=0;
+        tickerRef.current.style.transform=`translateX(${offsetRef.current}px)`;
+      }
+      animRef.current=requestAnimationFrame(step);
+    };
+    animRef.current=requestAnimationFrame(step);
+    return()=>cancelAnimationFrame(animRef.current);
+  },[]);
+
+  // News ticker scroll
+  useEffect(()=>{
+    const step=()=>{
+      newsOffsetRef.current-=0.4;
+      if(newsTickerRef.current){
+        const tw=newsTickerRef.current.scrollWidth/2;
+        if(Math.abs(newsOffsetRef.current)>=tw)newsOffsetRef.current=0;
+        newsTickerRef.current.style.transform=`translateX(${newsOffsetRef.current}px)`;
+      }
+      newsAnimRef.current=requestAnimationFrame(step);
+    };
+    newsAnimRef.current=requestAnimationFrame(step);
+    return()=>cancelAnimationFrame(newsAnimRef.current);
+  },[]);
+
+  function executeCmd(cmdStr){
+    const cmd=(cmdStr||command).trim().toUpperCase();
+    if(!cmd){return;}
+    const simpleNav={GP:"PORTFOLIO",PORTFOLIO:"PORTFOLIO",PORT:"PORTFOLIO",
+      CHAT:"CHAT",AI:"CHAT",NEWS:"NEWS",HELP:"HELP","?":"HELP",
+      OVERVIEW:"OVERVIEW",HOME:"OVERVIEW",TOP:"TOP",MOVERS:"TOP",
+      FX:"FX",FOREX:"FX",CRYPTO:"CRYPTO",COIN:"CRYPTO",
+      CMDTY:"CMDTY",COMMODITIES:"CMDTY",GOLD:"CMDTY",OIL:"CMDTY",
+      BONDS:"BONDS",RATES:"BONDS",EQUITY:"EQUITY",EQTY:"EQUITY",
+      IPO:"IPO",IPOS:"IPO",ERN:"EARNINGS",EARNINGS:"EARNINGS",EARNING:"EARNINGS"};
+    if(simpleNav[cmd]){setView(simpleNav[cmd]);setCommand("");return;}
+    // Try ticker
+    const a=assets.find(x=>x.ticker===cmd);
+    if(a||/^[A-Z]{1,6}$/.test(cmd)){setCompany(cmd);setView("COMPANY");setCommand("");return;}
+    setCommand("");
+  }
+
+  function saveApiKey(){
+    localStorage.setItem("of_apikey",keyTmp);
+    setApiKey(keyTmp);setShowKeyInput(false);setKeyTmp("");
+  }
+
+  const topGainers=[...assets].sort((a,b)=>b.change-a.change).slice(0,4);
+  const topLosers=[...assets].sort((a,b)=>a.change-b.change).slice(0,4);
+
+  const viewLabel={OVERVIEW:"MARKET OVERVIEW",PORTFOLIO:"PORTFOLIO SIMULATOR",CHAT:"AI FINANCIAL ASSISTANT",
+    NEWS:"LIVE NEWS FEED",HELP:"GUIDE & COMMANDES",TOP:"TOP MOVERS",FX:"FOREX MONITOR",
+    CRYPTO:"CRYPTO MONITOR",CMDTY:"COMMODITIES",BONDS:"FIXED INCOME",EQUITY:"EQUITY MONITOR",
+    IPO:"IPO CALENDAR — ENTRÉES EN BOURSE",EARNINGS:"EARNINGS & RAPPORTS FINANCIERS",
+    COMPANY:`${company} — COMPANY PROFILE`};
+
+  function renderMain(){
+    switch(view){
+      case"PORTFOLIO":return<PortfolioPanel assets={assets}/>;
+      case"CHAT":return<ChatPanel apiKey={apiKey}/>;
+      case"NEWS":return<NewsPanel setLiveNews={setLiveNews}/>;
+      case"HELP":return<HelpPanelInline onClose={()=>setView("OVERVIEW")}/>;
+      case"TOP":return<TopMovers assets={assets} onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"FX":return<WatchTable assets={assets} chartData={chartData} flashMap={flashMap} catFilter="FX" onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"CRYPTO":return<WatchTable assets={assets} chartData={chartData} flashMap={flashMap} catFilter="CRYPTO" onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"CMDTY":return<WatchTable assets={assets} chartData={chartData} flashMap={flashMap} catFilter="CMDTY" onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"BONDS":return<WatchTable assets={assets} chartData={chartData} flashMap={flashMap} catFilter="BONDS" onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"EQUITY":return<WatchTable assets={assets} chartData={chartData} flashMap={flashMap} catFilter="EQUITY" onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+      case"IPO":return<IPOPanel/>;
+      case"EARNINGS":return<EarningsPanel/>;
+      case"COMPANY":return<CompanyPanel ticker={company} assets={assets} apiKey={apiKey}/>;
+      default:return<OverviewPanel assets={assets} chartData={chartData} flashMap={flashMap} onGo={t=>{setCompany(t);setView("COMPANY");}}/>;
+    }
+  }
+
+  const IS={background:C.panel3,border:`1px solid ${C.border2}`,color:C.textBright,fontFamily:"'Courier New',monospace",fontSize:11,padding:"4px 8px",outline:"none"};
+  const liveCount=assets.filter(a=>a.live).length;
+
+  return(
+    <div style={{background:C.bg,color:C.text,fontFamily:"'Courier New',monospace",height:"100vh",display:"flex",flexDirection:"column",overflow:"hidden",fontSize:11}}>
+
+      {/* ── TOP BAR ── */}
+      <div style={{background:"#030509",borderBottom:`2px solid ${C.orange}`,display:"flex",alignItems:"center",padding:"4px 10px",gap:10,flexShrink:0,minHeight:38}}>
+        <div style={{display:"flex",alignItems:"baseline",gap:6,flexShrink:0}}>
+          <span style={{color:C.orange,fontSize:17,fontWeight:"bold",letterSpacing:"0.15em",textShadow:`0 0 15px ${C.orange}55`}}>OnlyFed</span>
+          <span style={{color:C.orangeDim,fontSize:8,letterSpacing:"0.2em"}}>TERMINAL</span>
+        </div>
+        <div style={{width:1,height:16,background:C.border,flexShrink:0}}/>
+        {/* Quick nav */}
+        <div style={{display:"flex",gap:2,flexShrink:0}}>
+          {[["OVERVIEW","OV"],["TOP","▲▼"],["NEWS","NW"],["GP","💼"],["CHAT","AI"]].map(([v,label])=>(
+            <button key={v} onClick={()=>setView(v)} style={{
+              background:view===v?"#1a2a0a":"transparent",border:`1px solid ${view===v?C.orange:C.border}`,
+              color:view===v?C.orange:C.dim,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 7px",cursor:"pointer"
+            }}>{label}</button>
+          ))}
+        </div>
+        <div style={{width:1,height:16,background:C.border,flexShrink:0}}/>
+        {/* Command input */}
+        <div style={{display:"flex",gap:3,flex:1,alignItems:"center",minWidth:0}}>
+          <span style={{color:C.orange,fontSize:12,flexShrink:0}}>⟩</span>
+          <input value={command} onChange={e=>setCommand(e.target.value.toUpperCase())}
+            onKeyDown={e=>{if(e.key==="Enter")executeCmd();}}
+            style={{...IS,flex:1,minWidth:0,borderColor:C.orangeDim}}
+            placeholder="COMMANDE: AAPL <GO>  ETH <GO>  GP <GO>  NEWS <GO>  HELP <GO>"/>
+          <button onClick={()=>executeCmd()} style={{background:"#1a0a00",border:`1px solid ${C.orange}`,color:C.orange,fontFamily:"'Courier New',monospace",fontSize:10,padding:"3px 12px",cursor:"pointer",letterSpacing:"0.1em",flexShrink:0}}>GO</button>
+        </div>
+        <div style={{width:1,height:16,background:C.border,flexShrink:0}}/>
+        {/* Live status */}
+        <div style={{color:C.dim,fontSize:9,flexShrink:0,display:"flex",alignItems:"center",gap:4}}>
+          <span style={{color:liveCount>0?C.green:C.red,animation:"pulse 2s infinite"}}>●</span>
+          <span>{liveCount} LIVE</span>
+          <span style={{cursor:"pointer",color:C.dim,textDecoration:"underline"}} onClick={fetchPrices}>↺</span>
+        </div>
+        <div style={{width:1,height:16,background:C.border,flexShrink:0}}/>
+        {/* API Key */}
+        <div style={{flexShrink:0}}>
+          {!showKeyInput?(
+            <button onClick={()=>{setKeyTmp(apiKey);setShowKeyInput(true);}} style={{background:apiKey?"#0a1820":"#1a0a00",border:`1px solid ${apiKey?C.blue:C.red}`,color:apiKey?C.blue:C.red,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 8px",cursor:"pointer"}}>
+              ⚙ API KEY {apiKey?"●✓":"○"}
+            </button>
+          ):(
+            <div style={{display:"flex",gap:3}}>
+              <input value={keyTmp} onChange={e=>setKeyTmp(e.target.value)} placeholder="sk-ant-..." style={{...IS,width:180,fontSize:10}} type="password"/>
+              <button onClick={saveApiKey} style={{background:"#0a2010",border:`1px solid ${C.green}`,color:C.green,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 8px",cursor:"pointer"}}>✓</button>
+              <button onClick={()=>setShowKeyInput(false)} style={{background:"transparent",border:`1px solid ${C.border}`,color:C.dim,fontFamily:"'Courier New',monospace",fontSize:9,padding:"2px 6px",cursor:"pointer"}}>✕</button>
+            </div>
+          )}
+        </div>
+        {/* Clock */}
+        <span style={{color:C.orange,fontSize:10,letterSpacing:"0.05em",flexShrink:0,display:"flex",flexDirection:"column",alignItems:"flex-end"}}>
+          <span>{now.toLocaleTimeString("fr-FR",{hour12:false})}</span>
+          <span style={{color:C.dim,fontSize:8}}>{now.toLocaleDateString("fr-FR")}</span>
+        </span>
+      </div>
+
+      {/* ── TICKER TAPE ── */}
+      <div style={{background:"#020508",borderBottom:`1px solid ${C.border}`,height:22,overflow:"hidden",flexShrink:0}}>
+        <div ref={tickerRef} style={{display:"flex",alignItems:"center",height:"100%",whiteSpace:"nowrap",willChange:"transform"}}>
+          {[...assets,...assets].map((a,i)=>{
+            const up=a.change>=0;
+            return(
+              <span key={i} style={{display:"inline-flex",alignItems:"center",gap:5,padding:"0 14px",borderRight:`1px solid ${C.border}44`,height:"100%",flexShrink:0}}>
+                <span style={{color:a.live?C.orange:C.dim,fontSize:10,fontWeight:"bold"}}>{a.ticker}</span>
+                <span style={{color:up?C.green:C.red,fontSize:10}}>{fmtPrice(a.price,a.cat)}</span>
+                <span style={{color:up?C.green:C.red,fontSize:9}}>{up?"▲":"▼"}{Math.abs(a.change).toFixed(2)}%</span>
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── BODY ── */}
+      <div style={{flex:1,display:"flex",gap:"2px",padding:"2px",overflow:"hidden",minHeight:0}}>
+
+        {/* LEFT SIDEBAR — Watchlist */}
+        <div style={{width:240,flexShrink:0,display:"flex",flexDirection:"column",background:C.panel,border:`1px solid ${C.border}`,overflow:"hidden"}}>
+          <div style={{padding:"4px 8px",background:"#080d14",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",flexShrink:0}}>
+            <span style={{color:C.orange,fontSize:9,letterSpacing:"0.1em"}}>WATCHLIST</span>
+            <span style={{color:C.dim,fontSize:8}}>{assets.length} INSTRS</span>
+          </div>
+          <div style={{overflow:"auto",flex:1}}>
+            <table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+              <thead><tr style={{background:"#070c14",position:"sticky",top:0,zIndex:1}}>
+                <th style={{padding:"3px 6px",color:C.dim,textAlign:"left",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:8}}>TICKER</th>
+                <th style={{padding:"3px 6px",color:C.dim,textAlign:"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:8}}>PRIX</th>
+                <th style={{padding:"3px 6px",color:C.dim,textAlign:"right",borderBottom:`1px solid ${C.border}`,fontWeight:"normal",fontSize:8}}>%</th>
+              </tr></thead>
+              <tbody>{assets.map(a=>{
+                const up=a.change>=0;
+                const flashCls=flashMap[a.ticker]==="up"?"flash-up":flashMap[a.ticker]==="down"?"flash-dn":"";
+                return(
+                  <tr key={a.ticker} className={flashCls} onClick={()=>{setCompany(a.ticker);setView("COMPANY");}}
+                    style={{borderBottom:`1px solid ${C.border}22`,cursor:"pointer"}}
+                    onMouseEnter={e=>e.currentTarget.style.background="#0e1826"}
+                    onMouseLeave={e=>e.currentTarget.style.background=""}>
+                    <td style={{padding:"4px 6px"}}>
+                      <span style={{color:C.orange,fontWeight:"bold"}}>{a.ticker}</span>
+                      {a.live&&<span style={{color:C.green,fontSize:7,marginLeft:3}}>●</span>}
+                    </td>
+                    <td style={{padding:"4px 6px",textAlign:"right",color:up?C.green:C.red,fontSize:10}}>{fmtPrice(a.price,a.cat)}</td>
+                    <td style={{padding:"4px 6px",textAlign:"right",color:up?C.green:C.red,fontSize:9}}>{up?"+":""}{a.change.toFixed(2)}%</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* CENTER — Main panel */}
+        <div style={{flex:1,display:"flex",flexDirection:"column",background:C.panel,border:`1px solid ${C.border}`,overflow:"hidden",minWidth:0}}>
+          <div style={{padding:"4px 10px",background:"#080d14",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0,flexWrap:"wrap",gap:4}}>
+            <span style={{color:C.orange,fontSize:9,letterSpacing:"0.12em"}}>{viewLabel[view]||view}</span>
+            <div style={{display:"flex",gap:2,flexWrap:"wrap"}}>
+              {["OVERVIEW","TOP","EQUITY","FX","CMDTY","BONDS","CRYPTO","IPO","EARNINGS"].map(v=>(
+                <button key={v} onClick={()=>setView(v)} style={{
+                  background:view===v?"#131f2d":"transparent",border:`1px solid ${view===v?C.blue:C.border}`,
+                  color:view===v?C.blue:C.dim,fontFamily:"'Courier New',monospace",fontSize:8,padding:"1px 6px",cursor:"pointer"
+                }}>{v}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{flex:1,overflow:"hidden",minHeight:0}}>{renderMain()}</div>
+        </div>
+
+        {/* RIGHT SIDEBAR */}
+        <div style={{width:180,flexShrink:0,display:"flex",flexDirection:"column",gap:"2px",overflow:"hidden"}}>
+          {/* Gainers */}
+          <div style={{background:C.panel,border:`1px solid ${C.border}`,flexShrink:0}}>
+            <div style={{padding:"3px 8px",borderBottom:`1px solid ${C.border}`,color:C.green,fontSize:8,letterSpacing:"0.1em"}}>▲ GAINERS</div>
+            {topGainers.map(a=>(
+              <div key={a.ticker} onClick={()=>{setCompany(a.ticker);setView("COMPANY");}} style={{padding:"3px 8px",borderBottom:`1px solid ${C.border}22`,display:"flex",justifyContent:"space-between",cursor:"pointer"}}
+                onMouseEnter={e=>e.currentTarget.style.background="#0e1826"} onMouseLeave={e=>e.currentTarget.style.background=""}>
+                <span style={{color:C.orange,fontSize:10,fontWeight:"bold"}}>{a.ticker}</span>
+                <span style={{color:C.green,fontSize:10}}>+{a.change.toFixed(2)}%</span>
+              </div>
+            ))}
+          </div>
+          {/* Losers */}
+          <div style={{background:C.panel,border:`1px solid ${C.border}`,flexShrink:0}}>
+            <div style={{padding:"3px 8px",borderBottom:`1px solid ${C.border}`,color:C.red,fontSize:8,letterSpacing:"0.1em"}}>▼ LOSERS</div>
+            {topLosers.map(a=>(
+              <div key={a.ticker} onClick={()=>{setCompany(a.ticker);setView("COMPANY");}} style={{padding:"3px 8px",borderBottom:`1px solid ${C.border}22`,display:"flex",justifyContent:"space-between",cursor:"pointer"}}
+                onMouseEnter={e=>e.currentTarget.style.background="#0e1826"} onMouseLeave={e=>e.currentTarget.style.background=""}>
+                <span style={{color:C.orange,fontSize:10,fontWeight:"bold"}}>{a.ticker}</span>
+                <span style={{color:C.red,fontSize:10}}>{a.change.toFixed(2)}%</span>
+              </div>
+            ))}
+          </div>
+          {/* Macro indicators */}
+          <div style={{background:C.panel,border:`1px solid ${C.border}`,flex:1,overflow:"hidden",display:"flex",flexDirection:"column"}}>
+            <div style={{padding:"3px 8px",borderBottom:`1px solid ${C.border}`,color:C.orange,fontSize:8,letterSpacing:"0.1em",flexShrink:0}}>MACRO US</div>
+            <div style={{overflow:"auto",flex:1}}>
+              {[["FED FUNDS","5.25-5.50%"],["CPI YoY","3.4%"],["CORE CPI","3.9%"],["PIB Q4","3.3%"],["CHÔMAGE","3.7%"],["NFP","256K"],["CONFIANCE","104.1"],["ISM MFG","49.1"]].map(([k,v])=>(
+                <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"3px 8px",borderBottom:`1px solid ${C.border}22`}}>
+                  <span style={{color:C.dim,fontSize:8}}>{k}</span>
+                  <span style={{color:C.textBright,fontSize:9,fontWeight:"bold"}}>{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {/* Price data status */}
+          <div style={{background:C.panel,border:`1px solid ${C.border}`,padding:"5px 8px",flexShrink:0}}>
+            <div style={{color:C.dim,fontSize:8,marginBottom:3}}>STATUT DONNÉES</div>
+            <div style={{color:liveCount>10?C.green:liveCount>5?C.yellow:C.red,fontSize:9}}>{priceStatus}</div>
+            <div style={{color:C.dim,fontSize:8,marginTop:2}}>MAJ: {now.toLocaleTimeString("fr-FR",{hour12:false})}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── NEWS TICKER BAR (scrolling) ── */}
+      <div style={{background:"#020508",borderTop:`1px solid ${C.border}`,height:22,overflow:"hidden",flexShrink:0,display:"flex",alignItems:"center"}}>
+        <div style={{background:"#0a0000",borderRight:`1px solid ${C.red}`,padding:"0 8px",height:"100%",display:"flex",alignItems:"center",flexShrink:0,zIndex:1}}>
+          <span style={{color:C.red,fontWeight:"bold",fontSize:8,letterSpacing:"0.15em"}}>NEWS</span>
+        </div>
+        <div style={{flex:1,overflow:"hidden",height:"100%",position:"relative"}}>
+          <div ref={newsTickerRef} style={{display:"flex",alignItems:"center",height:"100%",whiteSpace:"nowrap",willChange:"transform"}}>
+            {[...liveNews,...liveNews].map((n,i)=>{
+              const catColor={GEOPOLITICS:C.red,MACRO:C.orange,MARKETS:C.green,ENERGY:C.yellow,TECH:C.purple,CRYPTO:C.blue};
+              const col=catColor[n.cat]||C.dim;
+              return(
+                <span key={i} onClick={()=>n.link&&window.open(n.link,"_blank")}
+                  style={{display:"inline-flex",alignItems:"center",gap:6,padding:"0 18px",borderRight:`1px solid ${C.border}44`,height:"100%",flexShrink:0,cursor:n.link?"pointer":"default"}}>
+                  {n.time&&<span style={{color:C.dim,fontSize:8}}>{n.time}</span>}
+                  <span style={{background:col+"22",border:`1px solid ${col}44`,color:col,fontSize:7,padding:"0 4px",letterSpacing:"0.06em"}}>{n.cat}</span>
+                  <span style={{color:C.dim,fontSize:8}}>[{n.src}]</span>
+                  <span style={{color:C.text,fontSize:10}}>{n.txt.length>120?n.txt.substring(0,120)+"...":n.txt}</span>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+        <div style={{background:"#020508",borderLeft:`1px solid ${C.border}`,padding:"0 8px",height:"100%",display:"flex",alignItems:"center",flexShrink:0}}>
+          <span style={{color:liveNews.some(n=>n.ts>0)?C.green:C.dim,fontSize:8}}>{liveNews.some(n=>n.ts>0)?"●LIVE":"●"}</span>
+        </div>
+      </div>
+
+      {/* ── FUNCTION KEY BAR ── */}
+      <div style={{background:"#020508",borderTop:`1px solid ${C.border}44`,display:"flex",padding:"2px 4px",gap:2,flexShrink:0,overflow:"hidden",flexWrap:"nowrap"}}>
+        {[["F1","HELP"],["F2","OVERVIEW"],["F3","TOP"],["F4","EQUITY"],["F5","FX"],["F6","CMDTY"],["F7","BONDS"],["F8","CRYPTO"],["F9","IPO"],["F10","EARNINGS"],["F11","NEWS"],["F12","GP"]].map(([f,cmd])=>(
+          <button key={f} onClick={()=>executeCmd(cmd)} style={{
+            background:"#0c1420",border:`1px solid ${C.border}`,color:C.dim,
+            fontFamily:"'Courier New',monospace",fontSize:8,padding:"2px 5px",cursor:"pointer",
+            display:"flex",gap:3,alignItems:"center",flexShrink:0
+          }}>
+            <span style={{color:C.orange,fontSize:8}}>{f}</span>
+            <span>{cmd}</span>
+          </button>
+        ))}
+        <span style={{color:C.dim,fontSize:8,marginLeft:"auto",display:"flex",alignItems:"center",paddingRight:6,flexShrink:0}}>
+          OnlyFed Terminal v2.1 · {liveCount} prix LIVE · © {new Date().getFullYear()}
+        </span>
+      </div>
+
+      {/* ── TUTORIAL MODAL ── */}
+      {showTuto&&<TutorialModal onClose={()=>setShowTuto(false)}/>}
+    </div>
+  );
+}
+
+/* ── HELP INLINE PANEL ── */
+function HelpPanelInline(){
+  const [tab,setTab]=useState("CMDS");
+  const BB_FUNCTIONS={
+    "NAVIGATION & MARCHÉ":[
+      {m:"OVERVIEW",d:"Vue d'ensemble — tous les marchés"},
+      {m:"TOP",d:"Top gainers & losers du jour"},
+      {m:"WEI",d:"World Equity Indices — surveillance globale"},
+      {m:"GMM",d:"Monitor des mouvements majeurs globaux"},
+      {m:"NEWS",d:"Flux news géopolitique & macro live (RSS)"},
+    ],
+    "ANALYSE ACTIONS":[
+      {m:"EQUITY / EQTY",d:"Moniteur actions — toutes les equities"},
+      {m:"[TICKER] <GO>",d:"Fiche entreprise complète (ex: AAPL, NVDA, TSLA)"},
+      {m:"DES",d:"Description & overview d'une société"},
+      {m:"FA",d:"Etats financiers & données fondamentales"},
+      {m:"ERN",d:"Résumé des earnings & bénéfices"},
+      {m:"TOP / MOVERS",d:"Top gainers & losers en temps réel"},
+      {m:"EQS",d:"Equity screening — filtrer par critères"},
+      {m:"RV",d:"Comparer un titre à ses pairs (ratios)"},
+      {m:"ANR",d:"Recommandations analystes & price targets"},
+    ],
+    "FOREX & TAUX":[
+      {m:"FX / FOREX",d:"Moniteur toutes les paires de devises"},
+      {m:"EURUSD <GO>",d:"Charger une paire FX directement"},
+      {m:"BONDS / RATES",d:"Obligations gouvernementales & yields"},
+      {m:"FXC",d:"Matrix de taux de change croisés"},
+      {m:"FXFC",d:"Prévisions de taux de change"},
+      {m:"BTMM",d:"Environnement taux d'intérêt d'un pays"},
+    ],
+    "COMMODITÉS & ÉNERGIE":[
+      {m:"CMDTY / GOLD / OIL",d:"Moniteur commodités (or, pétrole, gaz)"},
+      {m:"XAUUSD <GO>",d:"Gold spot USD"},
+      {m:"CL1 <GO>",d:"Crude oil WTI front-month"},
+      {m:"BOIL",d:"Vue globale pétrole & produits raffinés"},
+      {m:"BGAS",d:"Prix gaz naturel Amérique du Nord"},
+      {m:"GLCO",d:"Performance commodités globales"},
+    ],
+    "CRYPTO":[
+      {m:"CRYPTO / COIN",d:"Moniteur crypto en temps réel"},
+      {m:"BTC <GO>",d:"Bitcoin — fiche complète + news"},
+      {m:"ETH <GO>",d:"Ethereum — fiche complète + news"},
+      {m:"SOL <GO>",d:"Solana"},
+    ],
+    "MACRO & ÉCONOMIE":[
+      {m:"FED",d:"Activités Fed US — taux, minutes, projections"},
+      {m:"ECO",d:"Calendrier économique — releases à venir"},
+      {m:"ECST",d:"Données économiques multi-sources"},
+      {m:"ECFC",d:"Prévisions économiques comparées"},
+      {m:"ECWB",d:"Standardisation données éco"},
+      {m:"CENB",d:"Portails banques centrales internationales"},
+    ],
+    "PORTFOLIO & TRADING":[
+      {m:"GP",d:"Portfolio simulator — capital $1,000 de départ"},
+      {m:"PORT",d:"Analyser perf portfolio, scénarios, exposition"},
+      {m:"PRTU",d:"Créer & gérer portfolios pour analyse"},
+      {m:"EQBT",d:"Backtesting de stratégies fondamentales"},
+    ],
+    "IA & ASSISTANT":[
+      {m:"CHAT / AI",d:"Assistant IA financier — requiert clé API Anthropic"},
+      {m:"NEWS <GO>",d:"Flux RSS live multi-sources (sans clé API)"},
+    ],
+    "OUTILS":[
+      {m:"HELP / ?",d:"Ce guide & commandes"},
+    ],
+  };
+
+  const tabStyle=(t)=>({
+    background:tab===t?"#131f2d":"transparent",
+    border:`1px solid ${tab===t?C.orange:C.border}`,
+    color:tab===t?C.orange:C.dim,
+    fontFamily:"'Courier New',monospace",fontSize:9,padding:"3px 8px",cursor:"pointer"
+  });
+
+  const Row=({m,d,i})=>(
+    <tr style={{borderBottom:`1px solid ${C.border}22`,background:i%2===0?"transparent":"#0a0f1811"}}>
+      <td style={{padding:"5px 10px",color:C.orange,fontWeight:"bold",whiteSpace:"nowrap",width:180}}>{m}</td>
+      <td style={{padding:"5px 10px",color:C.text,fontSize:10}}>{d}</td>
+    </tr>
+  );
+
+  return(
+    <div style={{overflow:"auto",height:"100%"}}>
+      {/* Header */}
+      <div style={{background:"#080d14",borderBottom:`2px solid ${C.orange}`,padding:"10px 14px",position:"sticky",top:0,zIndex:2}}>
+        <div style={{color:C.orange,fontSize:14,fontWeight:"bold",letterSpacing:"0.2em",marginBottom:4}}>OnlyFed TERMINAL — GUIDE COMPLET</div>
+        <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+          {["CMDS","BLOOMBERG","NEWS","SOURCES","API"].map(t=>(
+            <button key={t} onClick={()=>setTab(t)} style={tabStyle(t)}>{t}</button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{padding:"10px 14px"}}>
+      {/* ── TAB: COMMANDES OnlyFed ── */}
+      {tab==="CMDS"&&(
+        <>
+          <div style={{color:C.dim,fontSize:10,marginBottom:10}}>Tapez une commande dans la barre en haut → ENTRÉE ou GO. Cliquez sur F1–F11 pour accès rapide.</div>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,marginBottom:14}}>
+            <thead><tr style={{background:"#080d14",position:"sticky",top:44}}>
+              {["F-KEY","COMMANDE","ALIAS","DESCRIPTION"].map(h=>(
+                <th key={h} style={{padding:"5px 10px",color:C.dim,textAlign:"left",borderBottom:`1px solid ${C.border2}`,fontWeight:"normal",fontSize:9}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{COMMANDS_LIST.map((c,i)=>(
+              <tr key={i} style={{borderBottom:`1px solid ${C.border}22`,background:i%2?"transparent":"#0a0f1811"}}>
+                <td style={{padding:"5px 10px",color:C.yellow,whiteSpace:"nowrap"}}>{c.key}</td>
+                <td style={{padding:"5px 10px",color:C.orange,fontWeight:"bold"}}>{c.cmd}</td>
+                <td style={{padding:"5px 10px",color:C.dim,fontSize:10}}>{c.alias}</td>
+                <td style={{padding:"5px 10px",color:C.text,fontSize:10}}>{c.desc}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <div style={{color:C.orange,fontSize:10,letterSpacing:"0.1em",marginBottom:8}}>EXEMPLES RAPIDES</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
+            {["ETH <GO>","BTC <GO>","AAPL <GO>","NVDA <GO>","TSLA <GO>","EURUSD <GO>","XAUUSD <GO>","CL1 <GO>","GP <GO>","CHAT <GO>","NEWS <GO>","TOP <GO>"].map(ex=>(
+              <span key={ex} style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"3px 9px",color:C.blue,fontSize:10}}>{ex}</span>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* ── TAB: FONCTIONS BLOOMBERG ── */}
+      {tab==="BLOOMBERG"&&(
+        <>
+          <div style={{color:C.dim,fontSize:10,marginBottom:10}}>Référence des fonctions Bloomberg correspondantes disponibles sur OnlyFed :</div>
+          {Object.entries(BB_FUNCTIONS).map(([cat,fns])=>(
+            <div key={cat} style={{marginBottom:12}}>
+              <div style={{color:C.orange,fontSize:9,letterSpacing:"0.12em",marginBottom:4,paddingBottom:3,borderBottom:`1px solid ${C.border}`}}>{cat}</div>
+              <table style={{width:"100%",borderCollapse:"collapse",fontSize:10}}>
+                <tbody>{fns.map((f,i)=><Row key={i} m={f.m} d={f.d} i={i}/>)}</tbody>
+              </table>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── TAB: NEWS ── */}
+      {tab==="NEWS"&&(
+        <div style={{fontSize:11,lineHeight:1.8,color:C.text}}>
+          <div style={{color:C.orange,fontSize:11,marginBottom:10,letterSpacing:"0.1em"}}>▸ SYSTÈME DE NEWS EN TEMPS RÉEL</div>
+          <div style={{background:"#0a1a0a",border:`1px solid ${C.green}44`,padding:"10px 14px",marginBottom:12}}>
+            <div style={{color:C.green,fontSize:10,marginBottom:4}}>● FONCTIONNEMENT</div>
+            Les news sont récupérées en direct depuis des flux RSS de sources journalistiques réelles (Reuters, CNBC, BBC, FT, WSJ, Yahoo Finance, etc.). Le système utilise <span style={{color:C.yellow}}>3 proxies CORS en cascade</span> pour maximiser la fiabilité :<br/>
+            <span style={{color:C.cyan}}>allorigins.win</span> → <span style={{color:C.cyan}}>corsproxy.io</span> → <span style={{color:C.cyan}}>rss2json.com</span><br/>
+            Rafraîchissement automatique toutes les <span style={{color:C.yellow}}>3 minutes</span>. Jusqu'à <span style={{color:C.yellow}}>60 articles</span> de <span style={{color:C.yellow}}>15 sources</span>.
+          </div>
+          <div style={{background:"#1a0a0a",border:`1px solid ${C.red}44`,padding:"10px 14px",marginBottom:12}}>
+            <div style={{color:C.red,fontSize:10,marginBottom:4}}>⚠ POURQUOI PARFOIS PAS DE NEWS 2026 ?</div>
+            • Certains proxies CORS peuvent être temporairement indisponibles<br/>
+            • Les RSS de Reuters/CNBC bloquent parfois les proxies via leurs règles CDN<br/>
+            • En cas d'échec total, le terminal affiche les news de fallback statiques<br/>
+            • <span style={{color:C.yellow}}>Solution</span> : cliquer sur ⟳ pour forcer un rechargement, ou attendre le prochain cycle (3min)
+          </div>
+          <div style={{color:C.orange,fontSize:10,marginBottom:6,letterSpacing:"0.1em"}}>▸ CLASSIFICATION AUTOMATIQUE</div>
+          {[
+            {cat:"GEOPOLITICS",color:"#ff4560",kw:"ukraine, russia, iran, israel, nato, war, missile, election..."},
+            {cat:"MACRO",      color:"#e8a020",kw:"fed, rate, inflation, cpi, gdp, ecb, boj, payroll, imf..."},
+            {cat:"MARKETS",    color:"#00d97e",kw:"(défaut si aucune autre catégorie ne correspond)"},
+            {cat:"ENERGY",     color:"#ffdd44",kw:"oil, crude, opec, gas, brent, wti, energy, solar..."},
+            {cat:"TECH",       color:"#a060ff",kw:"nvidia, openai, apple, ai, chip, semiconductor, ipo..."},
+            {cat:"CRYPTO",     color:"#3a8fff",kw:"bitcoin, ethereum, crypto, blockchain, token, defi..."},
+          ].map(c=>(
+            <div key={c.cat} style={{display:"flex",gap:10,marginBottom:4,alignItems:"baseline"}}>
+              <span style={{color:c.color,fontSize:9,border:`1px solid ${c.color}44`,padding:"1px 5px",flexShrink:0,width:80,textAlign:"center"}}>{c.cat}</span>
+              <span style={{color:C.dim,fontSize:9}}>{c.kw}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── TAB: SOURCES ── */}
+      {tab==="SOURCES"&&(
+        <>
+          <div style={{color:C.dim,fontSize:10,marginBottom:10}}>Toutes les sources de données utilisées par OnlyFed Terminal :</div>
+          {[
+            {title:"PRIX LIVE — CRYPTOS & MÉTAUX",color:C.green,items:[
+              {src:"CoinGecko API",url:"coingecko.com",covers:"BTC, ETH, SOL, BNB, GOLD (XAU)",status:"FREE · LIVE"},
+            ]},
+            {title:"PRIX LIVE — FOREX",color:C.cyan,items:[
+              {src:"Frankfurter API",url:"frankfurter.app",covers:"EUR, GBP, JPY, CNY, + 30 devises vs USD",status:"FREE · LIVE"},
+            ]},
+            {title:"PRIX — ACTIONS & INDICES",color:C.blue,items:[
+              {src:"Yahoo Finance API",url:"finance.yahoo.com",covers:"SPX, NDX, DJI, AAPL, MSFT, NVDA...",status:"GRATUIT · CORS limité"},
+            ]},
+            {title:"FLUX NEWS RSS",color:C.orange,items:[
+              {src:"Reuters Top News",url:"feeds.reuters.com",covers:"Breaking world & business news",status:"RSS LIVE"},
+              {src:"CNBC Markets",url:"cnbc.com",covers:"US markets, tech, economy",status:"RSS LIVE"},
+              {src:"BBC Business/World",url:"bbc.co.uk",covers:"International & business",status:"RSS LIVE"},
+              {src:"Financial Times",url:"ft.com",covers:"Global finance & markets",status:"RSS LIVE"},
+              {src:"MarketWatch",url:"marketwatch.com",covers:"US markets top stories",status:"RSS LIVE"},
+              {src:"WSJ Markets/Business",url:"wsj.com",covers:"Wall Street Journal feeds",status:"RSS LIVE"},
+              {src:"Yahoo Finance",url:"finance.yahoo.com",covers:"Finance news feed",status:"RSS LIVE"},
+              {src:"Sky News World",url:"skynews.com",covers:"International news",status:"RSS LIVE"},
+              {src:"NY Times Business",url:"nytimes.com",covers:"Business section",status:"RSS LIVE"},
+            ]},
+          ].map(section=>(
+            <div key={section.title} style={{marginBottom:14}}>
+              <div style={{color:section.color,fontSize:9,letterSpacing:"0.12em",marginBottom:6,paddingBottom:3,borderBottom:`1px solid ${C.border}`}}>{section.title}</div>
+              {section.items.map((item,i)=>(
+                <div key={i} style={{display:"flex",gap:10,padding:"5px 8px",background:"#0a1020",border:`1px solid ${C.border}`,marginBottom:3,flexWrap:"wrap",alignItems:"center"}}>
+                  <span style={{color:C.textBright,fontSize:10,fontWeight:"bold",minWidth:140}}>{item.src}</span>
+                  <span style={{color:C.dim,fontSize:9,flex:1}}>{item.covers}</span>
+                  <span style={{color:C.green,fontSize:8,border:`1px solid ${C.green}44`,padding:"1px 5px",flexShrink:0}}>{item.status}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── TAB: API ── */}
+      {tab==="API"&&(
+        <div style={{fontSize:11,lineHeight:1.8,color:C.text}}>
+          <div style={{color:C.orange,fontSize:11,marginBottom:10,letterSpacing:"0.1em"}}>▸ CLÉ API ANTHROPIC (OPTIONNELLE)</div>
+          <div style={{background:"#0a0820",border:`1px solid ${C.purple}44`,padding:"12px 14px",marginBottom:12}}>
+            <div style={{color:C.purple,fontSize:10,marginBottom:6}}>FONCTIONS QUI NÉCESSITENT UNE CLÉ API :</div>
+            <div style={{display:"flex",flexDirection:"column",gap:6}}>
+              {[
+                {cmd:"CHAT / AI",desc:"Assistant IA financier avec accès web temps réel"},
+                {cmd:"[TICKER] <GO>",desc:"Fiche entreprise complète (métriques, earnings, news IA)"},
+              ].map(item=>(
+                <div key={item.cmd} style={{display:"flex",gap:10,alignItems:"center"}}>
+                  <span style={{color:C.orange,fontWeight:"bold",width:120,flexShrink:0}}>{item.cmd}</span>
+                  <span style={{color:C.dim,fontSize:10}}>{item.desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{color:C.orange,fontSize:10,marginBottom:6}}>▸ COMMENT OBTENIR UNE CLÉ :</div>
+          <div style={{color:C.text,fontSize:10,lineHeight:2}}>
+            1. Allez sur <span style={{color:C.blue}}>console.anthropic.com</span><br/>
+            2. Créez un compte (gratuit)<br/>
+            3. Dans API Keys → <span style={{color:C.green}}>Create Key</span><br/>
+            4. Copiez la clé <span style={{color:C.yellow}}>sk-ant-api03-...</span><br/>
+            5. Dans OnlyFed : cliquez sur <span style={{color:C.blue}}>⚙ API KEY</span> en haut à droite<br/>
+            6. Collez votre clé → ✓ pour sauvegarder (stockée localement dans le navigateur)
+          </div>
+          <div style={{background:"#0a1520",border:`1px solid ${C.border2}`,padding:"10px 14px",marginTop:10}}>
+            <div style={{color:C.dim,fontSize:9}}>💡 Le modèle utilisé est <span style={{color:C.orange}}>claude-opus-4-5</span> avec web search activé. Les fonctions sans clé (News, Prix live, Portfolio) fonctionnent entièrement sans clé API.</div>
+          </div>
+        </div>
+      )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
